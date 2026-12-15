@@ -374,6 +374,9 @@ class TurnHandle:
         self._lane = lane
         self._fut = fut
 
+    def done(self) -> bool:
+        return self._fut.done()
+
     async def result(self) -> TurnOutcome | None:
         return await asyncio.shield(self._fut)
 

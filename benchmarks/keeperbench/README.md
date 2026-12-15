@@ -20,7 +20,30 @@ python -m benchmarks.keeperbench.packs.orchestrator.experiments --output .keeper
 
 `--output` selects the JSON file. The runner creates its parent directory and overwrites that file on subsequent runs. Both `make keeperbench-orchestrator` and `make keeperbench-orchestrator-quick` use the default `report.json` path. Use separate files to retain both results.
 
-## What the four experiments check
+## Four-arm end-to-end comparison
+
+The suite includes a fifth result at `e2e_architecture_comparison`, alongside the original four entries under `experiments`. Its `passed` flag contributes to `all_passed`. Run the comparison alone with the following command.
+
+```sh
+python -m benchmarks.keeperbench.packs.orchestrator.e2e_comparison --output .keeper/evidence/keeperbench-orchestrator/e2e-comparison.json
+```
+
+Each arm starts from a separate copy of the same temporary Git commit and replays the same ordered events. The report checks each SQLite inbox digest after normalizing generated ticket references. The provider uses only visible instructions and tools. A local Forge records the submitted Issue bodies.
+
+| Arm under `arms` | Execution |
+| --- | --- |
+| `single_session_agent` | One sequential AgentLoop, one conversation and a shared checkout. Approval delivers the last response. |
+| `dual_layer_no_bypass` | Isolated workers with current safeguards. Every request goes through the Router individually. Approval commands use the deterministic command path. |
+| `keeper_v1_legacy_bypass` | Simulated older behavior on current lanes. Workers receive deltas, omit the initial user turn from history, close without a final unread check and report every reply with a 560-character limit. No decision ledger, return tool, cross-source attachment, Router batching or drift check. |
+| `keeper_v2_full` | Current Router, subscription bypass, worker tools, versioned artifacts, independent verifier and Watchdog. |
+
+The six scenarios check a revised version requirement against the active decision ledger, automatic return of an unrelated question while retaining the draft, authorized Feishu-to-GitHub continuation, concurrent first posts, a follow-up during the final model call, and full draft delivery with quiet acknowledgements, a real repair and a blocked tool cycle. A barrier holds the only worker slot during the burst. The full run queues 14 messages and includes five acknowledgement turns. `--quick` uses seven and two while retaining all scenarios.
+
+Each scenario contributes one success and one final requirement check. Recovery, late retention and long-body integrity each have one opportunity. Interruptions count outbound replies and alerts across the entire replay, divided by successful scenarios. A confirmation-only turn must be silent to pass the delivery scenario. Simulated tokens are the compact JSON character count for input messages, tool definitions and output divided by four, rounded up per call. Elapsed time is descriptive.
+
+The gate requires full quality on all five rates and at least 20% fewer Router calls and interruptions per success than each two-layer baseline. This is a fixed threshold for this workload. The schema is `keeper.keeperbench.orchestrator-e2e-comparison.v1`, with `evidence_scope = "deterministic_local_e2e_multi_arm_benchmark"` and `positive_claim_eligible = false`. The sample cannot establish a production SLA or a statistically significant improvement.
+
+## What the four original experiments check
 
 | Key under `experiments` | Full workload | Passing behavior |
 | --- | --- | --- |
@@ -45,7 +68,8 @@ from benchmarks.keeperbench.canonical import canonical_digest
 path = Path(".keeper/evidence/keeperbench-orchestrator/report.json")
 report = json.loads(path.read_text(encoding="utf-8"))
 expected = report.pop("report_sha256")
-assert canonical_digest(report) == expected
+if canonical_digest(report) != expected:
+    raise ValueError("Report digest mismatch")
 print(report["all_passed"])
 ```
 

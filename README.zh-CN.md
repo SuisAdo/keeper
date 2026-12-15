@@ -29,11 +29,12 @@ flowchart TD
 | 核心能力 | 实现方式 |
 | --- | --- |
 | 主动感知 | 事件总线按幂等键去重，记录策略审计。显式命令优先于话题订阅。新 Issue、CI 失败、异常堆栈和关键词可触发主动识别。 |
-| 协调与执行解耦 | Router 使用 6 个编排工具管理工单和派发任务。已订阅话题的普通追问直达原 Worker，跳过 Router 模型调用。 |
+| 协调与执行解耦 | Router 可合并同话题中权限相容的请求。已订阅的普通追问直达原 Worker，超范围事件可退回总线，重新鉴权并独立路由。 |
+| 需求续接 | 有效决定账本保留原目标和当前限制，结单前检查未读追问。维护者、原请求人或系统可关联新话题，跨来源续接工单。 |
 | 隔离修复 | 同一工单使用独立会话串行处理，不同工单默认最多 3 个并发。每张修复工单默认使用独立的 Git 工作树。 |
 | 回归验收 | 从基准提交新建临时工作树，重放补丁并运行配置的命令。证据包含补丁 SHA-256、改动文件、实际运行的命令、退出码和日志摘要。 |
-| 存算分离与异常监控 | SQLite WAL 持久化工单状态，内存调度器管理执行。Watchdog 在同一宿主进程内独立于 Worker 循环巡检，处理心跳超时、连续同错和预算超限，重启时可恢复遗留的在途工单。 |
-| 人工审批交付 | 审批修复工单时再次校验补丁摘要。未配置 Forge 时保留本地补丁或 Issue 草稿。配置后可创建远端 Issue，或基于已发布的分支创建 PR。 |
+| 存算分离与异常监控 | SQLite WAL 持久化工单状态。Watchdog 处理心跳超时、连续同错和预算超限，也会拦截动作循环、越界改动和验收停滞等目标偏离，重启时可恢复在途工单。 |
+| 人工审批交付 | 草稿按版本保存全文，纯确认不重复催审批。审批修复工单时再次校验补丁摘要。未配置 Forge 时保留本地补丁或草稿。 |
 
 可从[服务装配入口](keeper/orchestrator/service.py)沿着[事件流水线](keeper/orchestrator/pipeline/)、[Router](keeper/orchestrator/router.py)、[执行池](keeper/orchestrator/worker/)和 [Watchdog](keeper/orchestrator/watchdog.py)阅读源码。
 
@@ -124,8 +125,11 @@ keeper tickets show T-12345678 --workspace . --json
 
 ```sh
 python -m benchmarks.keeperbench.packs.orchestrator.experiments --output .keeper/evidence/keeperbench-orchestrator/report.json
+python -m benchmarks.keeperbench.packs.orchestrator.e2e_comparison --output .keeper/evidence/keeperbench-orchestrator/e2e-comparison.json
 ```
 
-查看报告的 `all_passed` 和 `experiments` 下的四组结果。基准使用确定性输入、脚本化模型响应、真实 Git 工作树和本地单测。在 20 个话题、每个话题 5 次追问的固定场景中，逐条路由和订阅直通两组预期分别调用 Router **120 次和 20 次**。耗时受机器负载影响，结果不能用于推断真实模型修复率、线上渠道可靠性或生产延迟。
+第一条命令的 `all_passed` 覆盖原有四项实验和顶层的 `e2e_architecture_comparison`。其中原有的订阅实验使用 20 个话题，每个话题追问 5 次，逐条路由与订阅直通分别调用 Router **120 次和 20 次**。
+
+第二条命令单独运行四臂对照，在 `arms` 下比较单会话、逐条路由、模拟旧版直通与完整 Keeper 处理同一组六个交错场景的结果。两条命令均支持 `--quick`。评测使用脚本化模型、本地 Forge 替身、真实 Git 工作树和本地单测，不能据此推断线上模型质量或生产 SLA。
 
 [实验设计](benchmarks/keeperbench/README.md) · [故障排查](docs/onboarding/troubleshooting.md) · [参与贡献](CONTRIBUTING.md) · [安全报告](SECURITY.md) · [Apache-2.0](LICENSE) · [第三方声明](NOTICES.md)

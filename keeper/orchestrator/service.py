@@ -28,7 +28,15 @@ from keeper.spine.delivery import DeliveryHub
 from keeper.utils.portable_lock import file_lock
 
 from .forge import ForgeAdapter, GiteeForgeAdapter, GitHubForgeAdapter, WebhookIngressServer
-from .models import ActorRole, EventKind, EventSourceKind, TicketStatus, TriggerEvent, WorkerCompletionReceipt
+from .models import (
+    ActorRole,
+    EventKind,
+    EventSourceKind,
+    ReceiptKind,
+    TicketStatus,
+    TriggerEvent,
+    WorkerCompletionReceipt,
+)
 from .pipeline import EventAdmissionFilter, EventBus, OrchestratorPolicyGate
 from .router import OrchestratorRouter
 from .store import OrchestratorStore
@@ -146,21 +154,13 @@ class KeeperService:
                 forge_adapter=adapters.get(cfg.forge.provider),
                 delivery_hub=delivery_hub,
             )
-            admission = EventAdmissionFilter(cfg.policy, store)
-            policy = OrchestratorPolicyGate(cfg.policy)
-            bus = EventBus(
-                store,
-                admission,
-                policy,
-                on_route=router.handle_event,
-                on_direct_worker=router.handle_direct_worker,
-                on_deny_reply=router.reply,
-            )
+            # 首投和 Worker 退回必须共享话题锁、策略与审计路径。
+            bus = router.event_bus
             service = cls(
                 config=cfg,
                 store=store,
-                admission=admission,
-                policy=policy,
+                admission=bus.admission,
+                policy=bus.policy,
                 event_bus=bus,
                 forge_adapters=adapters,
                 worktree_manager=worktrees,
@@ -193,6 +193,8 @@ class KeeperService:
                     ticket.ticket_id,
                     ticket.status,
                     f"Watchdog: {action.kind}",
+                    receipt_kind=ReceiptKind.FAILED,
+                    error=action.reason,
                     cost_usd=ticket.cost_usd,
                     total_tokens=ticket.total_tokens,
                 )

@@ -21,6 +21,11 @@ import pytest
 from keeper.memory_engine.backend import Memory, MemoryBackend
 
 
+def _require_type(value: object, expected: type) -> None:
+    if not isinstance(value, expected):
+        raise AssertionError(f"Expected {expected.__name__}, got {type(value).__name__}")
+
+
 class MemoryBackendContractTests:
     """所有 Backend 共享的 Cross-adapter Contract Assertions。
 
@@ -54,7 +59,7 @@ class MemoryBackendContractTests:
 
         这只检查 Surface Shape，Duck-typed Object 也能通过，不替代后续行为 Assertions。
         """
-        assert isinstance(backend, MemoryBackend)
+        _require_type(backend, MemoryBackend)
 
     async def test_recall_returns_memory_list(self, backend) -> None:
         """验证 ``recall`` 返回 ``list[Memory]``，Empty Result 是 OK。
@@ -66,12 +71,12 @@ class MemoryBackendContractTests:
             user_id="contract-test",
             top_k=5,
         )
-        assert isinstance(hits, list)
+        _require_type(hits, list)
         for h in hits:
-            assert isinstance(h, Memory)
-            assert isinstance(h.text, str)
-            assert isinstance(h.score, float)
-            assert isinstance(h.metadata, dict)
+            _require_type(h, Memory)
+            _require_type(h.text, str)
+            _require_type(h.score, float)
+            _require_type(h.metadata, dict)
 
     async def test_recall_after_store_does_not_raise(self, backend) -> None:
         """验证 ``store`` 后执行 ``recall`` 的 Basic Round-trip 不抛错。
@@ -92,7 +97,7 @@ class MemoryBackendContractTests:
             user_id="contract-test",
             top_k=5,
         )
-        assert isinstance(hits, list)
+        _require_type(hits, list)
 
     async def test_feedback_accepts_arbitrary_signals(self, backend) -> None:
         """验证 No-op Feedback 合法，任意 Dict 都应被 Tolerated。
@@ -113,7 +118,8 @@ class MemoryBackendContractTests:
             user_id="contract-test",
             top_k=3,
         )
-        assert len(hits) <= 3
+        if len(hits) > 3:
+            raise AssertionError(f"Expected at most 3 hits, got {len(hits)}")
 
     async def test_recall_with_empty_owner_does_not_crash(
         self,
@@ -128,7 +134,7 @@ class MemoryBackendContractTests:
             user_id="never-existed",
             top_k=5,
         )
-        assert isinstance(hits, list)
+        _require_type(hits, list)
 
 
 class LifecycleContractTests:

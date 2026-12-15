@@ -619,6 +619,8 @@ async def run_watchdog_and_recovery_experiment(orphan_tickets: int = 5) -> dict[
 
 
 async def run_all_orchestrator_experiments(*, quick: bool = False) -> dict[str, Any]:
+    from .e2e_comparison import E2E_COMPARISON_SCHEMA, E2E_EVIDENCE_SCOPE, run_e2e_architecture_comparison
+
     try:
         commit = _git(Path(__file__).resolve().parents[4], "rev-parse", "HEAD")
     except (OSError, subprocess.SubprocessError):
@@ -637,12 +639,26 @@ async def run_all_orchestrator_experiments(*, quick: bool = False) -> dict[str, 
         except Exception as exc:
             logger.error("Orchestrator experiment {} failed: {}", name, exc)
             experiments[name] = {**_SCOPE, "passed": False, "error_type": type(exc).__name__}
+    # Preserve the four v1 entries and their evidence scope. The paired replay has
+    # its own schema, scope and digest, also covered by the enclosing digest.
+    try:
+        comparison = await run_e2e_architecture_comparison(quick=quick)
+    except Exception as exc:
+        logger.exception("Orchestrator architecture comparison failed")
+        comparison = {
+            "schema": E2E_COMPARISON_SCHEMA,
+            "evidence_scope": E2E_EVIDENCE_SCOPE,
+            "positive_claim_eligible": False,
+            "passed": False,
+            "error_type": type(exc).__name__,
+        }
     report = {
         **_SCOPE,
         "environment": {"python_version": platform.python_version(), "git_commit": commit},
         "quick": quick,
         "experiments": experiments,
-        "all_passed": all(result["passed"] for result in experiments.values()),
+        "e2e_architecture_comparison": comparison,
+        "all_passed": comparison["passed"] and all(result["passed"] for result in experiments.values()),
     }
     report["report_sha256"] = canonical_digest(report)
     return report
@@ -669,6 +685,9 @@ async def _main() -> int:
     for name, result in report["experiments"].items():
         detail = result.get("error_type") or highlights[name].format(**result)
         print(f"  {'PASS' if result['passed'] else 'FAIL'}  {name}  {detail}")
+    replay = report["e2e_architecture_comparison"]
+    detail = replay.get("error_type") or ", ".join(f"{name}={row['scenarios_passed']}/6" for name, row in replay["arms"].items())
+    print(f"  e2e_architecture_comparison  passed={replay['passed']}  {detail}")
     print(f"Report: {args.output}  SHA-256: {report['report_sha256']}")
     return 0 if report["all_passed"] else 1
 

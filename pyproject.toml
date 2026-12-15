@@ -142,9 +142,6 @@ ignore = ["E501"]
 # 其他延迟导入或启动顺序导入，允许使用。
 "keeper/memory_engine/skill_local/registry.py" = ["E402"]
 
-# 随包分发的后端契约测试供插件作者继承。
-"keeper/memory_engine/contract_test.py" = ["S101"]
-
 # scripts/：开发工具，允许使用部分路径子进程和断言。
 "scripts/check_commit_file.py" = ["S607"]
 "scripts/check_commit_messages.py" = ["S607"]

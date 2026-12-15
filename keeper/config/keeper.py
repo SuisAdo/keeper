@@ -536,6 +536,7 @@ class TracingConfig(_Base):
 
 class OrchestratorPolicyConfig(_Base):
     mode: Literal["off", "observe", "auto"] = "observe"
+    min_inferred_score: int = 2
     maintainers: list[str] = Field(default_factory=list)
     contributors: list[str] = Field(default_factory=list)
     bot_actor_ids: list[str] = Field(default_factory=list)
@@ -581,6 +582,9 @@ class OrchestratorWatchdogConfig(_Base):
     heartbeat_interval_s: float = 10.0
     stall_timeout_s: float = 180.0
     max_consecutive_tool_errors: int = 4
+    max_repeated_action_cycles: int = 3
+    max_stagnant_verifications: int = 2
+    enforce_scope_paths: bool = True
     max_ticket_cost_usd: float = 0.50
     max_ticket_tokens: int = 200_000
     auto_recover_on_startup: bool = True
@@ -591,6 +595,7 @@ class OrchestratorConfig(_Base):
 
     router_model: str | None = None
     router_max_iterations: int = 8
+    router_coalesce_window_ms: int = 0
     state_db_filename: str = "keeper.db"
     policy: OrchestratorPolicyConfig = Field(default_factory=OrchestratorPolicyConfig)
     webhook: OrchestratorWebhookConfig = Field(default_factory=OrchestratorWebhookConfig)

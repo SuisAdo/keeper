@@ -53,6 +53,30 @@ class TicketKind(StrEnum):
     CODE_FIX = "code_fix"
 
 
+class TicketEventState(StrEnum):
+    DELIVERED = "delivered"
+    READ = "read"
+    PROCESSED = "processed"
+    RETURNED = "returned"
+    SUPERSEDED = "superseded"
+
+
+class TicketEventRole(StrEnum):
+    INITIAL = "initial"
+    FOLLOWUP = "followup"
+    GUIDANCE = "guidance"
+    VERIFIER_FEEDBACK = "verifier_feedback"
+
+
+class ReceiptKind(StrEnum):
+    CANDIDATE_PRODUCED = "candidate_produced"
+    ANSWER_READY = "answer_ready"
+    ACKNOWLEDGED = "acknowledged"
+    CLARIFICATION_NEEDED = "clarification_needed"
+    EVENT_RETURNED = "event_returned"
+    FAILED = "failed"
+
+
 class TicketStatus(StrEnum):
     OPEN = "open"
     DISPATCHED = "dispatched"
@@ -122,6 +146,7 @@ class AdmissionResult:
     command_args: str = ""
     subscribed_ticket_id: str | None = None
     matched_signals: tuple[str, ...] = ()
+    signal_score: int = 0
 
 
 @dataclass(frozen=True)
@@ -163,6 +188,36 @@ class CandidateEvidence:
 
 
 @dataclass(frozen=True)
+class TicketEventRecord:
+    ticket_id: str
+    event_id: str
+    seq: int
+    role: TicketEventRole
+    state: TicketEventState
+    actor_id: str
+    thread_key: str
+    content: str
+    superseded_by: str | None = None
+    reroute_count: int = 0
+    return_reason: str = ""
+    created_at: float = field(default_factory=time.time)
+    updated_at: float = field(default_factory=time.time)
+
+
+@dataclass(frozen=True)
+class TicketArtifact:
+    ticket_id: str
+    version: int
+    kind: str
+    content_text: str
+    content_path: str = ""
+    sha256: str = ""
+    summary: str = ""
+    is_new_version: bool = True
+    created_at: float = field(default_factory=time.time)
+
+
+@dataclass(frozen=True)
 class WorkerCompletionReceipt:
     ticket_id: str
     status: TicketStatus
@@ -174,6 +229,10 @@ class WorkerCompletionReceipt:
     total_tokens: int = 0
     duration_ms: float = 0.0
     error: str | None = None
+    receipt_kind: ReceiptKind = ReceiptKind.CANDIDATE_PRODUCED
+    artifact_version: int | None = None
+    artifact_sha256: str = ""
+    question: str = ""
 
     def to_compact_text(self) -> str:
         """为 Router 保留状态、用量和简短结果，完整内容由工单持久化。"""
@@ -193,6 +252,7 @@ class WorkerCompletionReceipt:
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
         data["status"] = self.status.value
+        data["receipt_kind"] = self.receipt_kind.value
         data["changed_files"] = list(self.changed_files)
         return data
 
@@ -200,6 +260,7 @@ class WorkerCompletionReceipt:
     def from_dict(cls, data: dict[str, Any]) -> WorkerCompletionReceipt:
         values = dict(data)
         values["status"] = TicketStatus(data["status"])
+        values["receipt_kind"] = ReceiptKind(data.get("receipt_kind", ReceiptKind.CANDIDATE_PRODUCED))
         values["changed_files"] = tuple(data.get("changed_files", ()))
         return cls(**values)
 
@@ -244,6 +305,9 @@ class WorkerHeartbeat:
     iteration: int = 0
     cost_usd: float = 0.0
     total_tokens: int = 0
+    recent_actions: tuple[str, ...] = ()
+    touched_files: tuple[str, ...] = ()
+    stagnant_verifications: int = 0
 
 
 @dataclass(frozen=True)

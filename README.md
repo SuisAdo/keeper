@@ -29,11 +29,12 @@ flowchart TD
 | Capability | How Keeper handles it |
 | --- | --- |
 | Admission | The event bus deduplicates deliveries and records policy decisions. Explicit commands take priority over subscriptions. A new Issue, failed CI run or error signal can qualify for proactive handling. |
-| Coordination | The Router has six orchestration tools. Ordinary follow-ups on an active subscription go straight to the ticket's worker and skip the Router model. |
+| Coordination | The Router can batch compatible posts in one thread. Subscribed follow-ups go straight to the worker, which can return an unrelated event for a fresh policy check and separate routing. |
+| Continuity | A decision ledger keeps the original goal and active constraints. A worker checks for unread updates before closing. A maintainer, the original requester or the system can attach a new thread to continue the ticket across sources. |
 | Execution | Each ticket has its own session. Work runs serially within a ticket and concurrently across tickets, with a default limit of three. Code fixes use separate Git worktrees by default. |
 | Verification | Keeper replays the patch against the base commit in a fresh worktree and runs the configured checks. The evidence includes the patch SHA-256, changed files, commands, exit code and a log excerpt. |
-| Persistence and recovery | SQLite in WAL mode keeps durable state separate from in-memory scheduling. A Watchdog task runs outside the worker loop in the same service process. It checks for stalls, repeated tool errors and budget overruns, and can resume in-flight tickets on restart. |
-| Delivery | Approval rechecks a patch's digest. With no Forge provider, the patch or Issue draft stays local. A configured provider can create an Issue or open a PR against an already published branch. |
+| Persistence and recovery | SQLite WAL stores ticket state. The Watchdog checks for stalls, repeated errors, budget overruns and goal drift, including action cycles, out-of-scope edits and repeated verification without progress. It can resume in-flight tickets on restart. |
+| Delivery | Keeper stores full draft versions and suppresses repeat approval prompts for acknowledgements. Approval rechecks the patch digest. Delivery stays local unless a Forge provider is configured. |
 
 The [service](keeper/orchestrator/service.py) connects the [event pipeline](keeper/orchestrator/pipeline/), [Router](keeper/orchestrator/router.py), [worker pool](keeper/orchestrator/worker/) and [Watchdog](keeper/orchestrator/watchdog.py).
 
@@ -124,8 +125,11 @@ From the Keeper source root with the environment active, run the full suite with
 
 ```sh
 python -m benchmarks.keeperbench.packs.orchestrator.experiments --output .keeper/evidence/keeperbench-orchestrator/report.json
+python -m benchmarks.keeperbench.packs.orchestrator.e2e_comparison --output .keeper/evidence/keeperbench-orchestrator/e2e-comparison.json
 ```
 
-Check `all_passed` and the four entries under `experiments`. The suite uses deterministic inputs, scripted model responses, real Git worktrees and local unit tests. For 20 threads with five follow-ups each, routing every message takes **120 Router calls**. Keeping the subscriptions active takes **20**. Timing varies by machine. These checks do not measure live model quality, channel reliability or production latency.
+The first command checks four experiments and includes `e2e_architecture_comparison` in `all_passed`. In the separate subscription experiment, 20 threads with five follow-ups each require **120 Router calls** with per-message routing and **20** with bypass.
+
+The second command runs the four-arm comparison alone. Inspect `arms` for six interleaved scenarios across a single session, routing every event, simulated legacy bypass and full Keeper. Both commands accept `--quick`. The models and Forge are scripted, while Git worktrees and local tests are real. These offline results cannot establish production SLAs or live model quality.
 
 [Experiment design](benchmarks/keeperbench/README.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Apache-2.0](LICENSE) · [Third-party notices](NOTICES.md)

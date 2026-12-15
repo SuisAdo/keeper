@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import sqlite3
 import threading
 import time
 import uuid
-from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import asdict
+from collections.abc import Awaitable, Callable, Iterator, Sequence
+from contextlib import contextmanager
+from dataclasses import asdict, replace
 from functools import wraps
 from pathlib import Path
 from typing import Any
@@ -22,6 +24,10 @@ from .models import (
     CandidateEvidence,
     PolicyAction,
     PolicyAuditRecord,
+    TicketArtifact,
+    TicketEventRecord,
+    TicketEventRole,
+    TicketEventState,
     TicketKind,
     TicketRecord,
     TicketStatus,
@@ -92,6 +98,39 @@ CREATE TABLE IF NOT EXISTS tickets (
 CREATE INDEX IF NOT EXISTS tickets_created ON tickets(created_at);
 CREATE INDEX IF NOT EXISTS tickets_status_created ON tickets(status, created_at);
 
+CREATE TABLE IF NOT EXISTS ticket_events (
+    ticket_id TEXT NOT NULL REFERENCES tickets(ticket_id) ON DELETE CASCADE,
+    event_id TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    role TEXT NOT NULL,
+    state TEXT NOT NULL,
+    actor_id TEXT NOT NULL DEFAULT '',
+    thread_key TEXT NOT NULL DEFAULT '',
+    content TEXT NOT NULL,
+    superseded_by TEXT,
+    reroute_count INTEGER NOT NULL DEFAULT 0,
+    return_reason TEXT NOT NULL DEFAULT '',
+    created_at REAL NOT NULL,
+    updated_at REAL NOT NULL,
+    PRIMARY KEY (ticket_id, event_id)
+);
+CREATE INDEX IF NOT EXISTS ticket_events_seq ON ticket_events(ticket_id, seq);
+CREATE INDEX IF NOT EXISTS ticket_events_state_seq ON ticket_events(ticket_id, state, seq);
+CREATE INDEX IF NOT EXISTS ticket_events_event ON ticket_events(event_id, reroute_count);
+
+CREATE TABLE IF NOT EXISTS ticket_artifacts (
+    ticket_id TEXT NOT NULL REFERENCES tickets(ticket_id) ON DELETE CASCADE,
+    version INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    content_text TEXT NOT NULL,
+    content_path TEXT NOT NULL DEFAULT '',
+    sha256 TEXT NOT NULL,
+    summary TEXT NOT NULL DEFAULT '',
+    created_at REAL NOT NULL,
+    PRIMARY KEY (ticket_id, version)
+);
+CREATE INDEX IF NOT EXISTS ticket_artifacts_sha256 ON ticket_artifacts(ticket_id, sha256);
+
 CREATE TABLE IF NOT EXISTS ticket_subscriptions (
     thread_key TEXT PRIMARY KEY,
     ticket_id TEXT NOT NULL REFERENCES tickets(ticket_id) ON DELETE CASCADE,
@@ -100,6 +139,21 @@ CREATE TABLE IF NOT EXISTS ticket_subscriptions (
     updated_at REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS subscriptions_ticket_active ON ticket_subscriptions(ticket_id, active);
+
+CREATE TABLE IF NOT EXISTS ticket_links (
+    ticket_id TEXT NOT NULL REFERENCES tickets(ticket_id) ON DELETE CASCADE,
+    thread_key TEXT NOT NULL,
+    channel TEXT NOT NULL DEFAULT '',
+    chat_id TEXT NOT NULL DEFAULT '',
+    link_mode TEXT NOT NULL CHECK (link_mode IN ('owner', 'attached', 'reference_only')),
+    linked_by TEXT NOT NULL DEFAULT '',
+    created_at REAL NOT NULL,
+    PRIMARY KEY (ticket_id, thread_key)
+);
+CREATE INDEX IF NOT EXISTS ticket_links_thread_mode ON ticket_links(thread_key, link_mode);
+INSERT OR IGNORE INTO ticket_links (ticket_id, thread_key, channel, chat_id, link_mode, linked_by, created_at)
+    SELECT ticket_id, source_thread_key, source_channel, source_chat_id, 'owner', requester_id, created_at
+    FROM tickets;
 
 CREATE TABLE IF NOT EXISTS worker_heartbeats (
     ticket_id TEXT PRIMARY KEY REFERENCES tickets(ticket_id) ON DELETE CASCADE,
@@ -111,7 +165,10 @@ CREATE TABLE IF NOT EXISTS worker_heartbeats (
     last_error_signature TEXT NOT NULL DEFAULT '',
     iteration INTEGER NOT NULL DEFAULT 0,
     cost_usd REAL NOT NULL DEFAULT 0.0,
-    total_tokens INTEGER NOT NULL DEFAULT 0
+    total_tokens INTEGER NOT NULL DEFAULT 0,
+    recent_actions_json TEXT NOT NULL DEFAULT '[]',
+    touched_files_json TEXT NOT NULL DEFAULT '[]',
+    stagnant_verifications INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS heartbeats_last ON worker_heartbeats(last_heartbeat_at);
 
@@ -134,6 +191,19 @@ CREATE INDEX IF NOT EXISTS audits_mode_created ON policy_audit_log(policy_mode, 
 """
 
 _ORPHAN_STATUSES = (TicketStatus.DISPATCHED, TicketStatus.RUNNING, TicketStatus.VERIFYING)
+# 关闭时已退回的输入、或追问已落库但来不及派发的工单也需要恢复。
+# 保留未派发的本地 OPEN 工单，显式取消及 Watchdog 熔断不自动重启。
+_ORPHAN_FILTER = """
+    status IN (?, ?, ?) OR (
+        (status IN ('open', 'candidate_ready', 'verification_failed')
+         OR (status = 'interrupted_recoverable' AND blocked_reason IN ('interrupted', 'shutdown')))
+        AND EXISTS (
+            SELECT 1 FROM ticket_events AS e WHERE e.ticket_id = tickets.ticket_id
+            AND e.state IN ('delivered', 'read')
+            AND (tickets.status != 'open' OR e.role != 'initial' OR e.state = 'read')
+        )
+    )
+"""
 _FOLLOWUP_STATUSES = (*ACTIVE_TICKET_STATUSES, TicketStatus.CANDIDATE_READY, TicketStatus.VERIFICATION_FAILED)
 _ACTIVE_SUBSCRIPTIONS = f"""
     FROM ticket_subscriptions AS s JOIN tickets AS t ON t.ticket_id = s.ticket_id
@@ -172,6 +242,13 @@ def _event(row: sqlite3.Row) -> dict[str, Any]:
     return data
 
 
+def _ticket_event(row: sqlite3.Row) -> TicketEventRecord:
+    data = dict(row)
+    data["role"] = TicketEventRole(data["role"])
+    data["state"] = TicketEventState(data["state"])
+    return TicketEventRecord(**data)
+
+
 def _ticket(row: sqlite3.Row) -> TicketRecord:
     data = dict(row)
     data["kind"] = TicketKind(data["kind"])
@@ -182,6 +259,13 @@ def _ticket(row: sqlite3.Row) -> TicketRecord:
     evidence = data.pop("evidence_json")
     data["evidence"] = CandidateEvidence.from_dict(json.loads(evidence)) if evidence is not None else None
     return TicketRecord(**data)
+
+
+def _heartbeat(row: sqlite3.Row) -> WorkerHeartbeat:
+    data = dict(row)
+    data["recent_actions"] = tuple(json.loads(data.pop("recent_actions_json")))
+    data["touched_files"] = tuple(json.loads(data.pop("touched_files_json")))
+    return WorkerHeartbeat(**data)
 
 
 def _audit(row: sqlite3.Row) -> PolicyAuditRecord:
@@ -207,6 +291,14 @@ class OrchestratorStore:
             with self._conn:
                 self._conn.executescript(_SCHEMA)
                 self._ensure_inbox()
+                columns = {row["name"] for row in self._conn.execute("PRAGMA table_info(worker_heartbeats)")}
+                for name, definition in (
+                    ("recent_actions_json", "TEXT NOT NULL DEFAULT '[]'"),
+                    ("touched_files_json", "TEXT NOT NULL DEFAULT '[]'"),
+                    ("stagnant_verifications", "INTEGER NOT NULL DEFAULT 0"),
+                ):
+                    if name not in columns:
+                        self._conn.execute(f"ALTER TABLE worker_heartbeats ADD COLUMN {name} {definition}")
         except sqlite3.Error:
             self._conn.close()
             raise
@@ -235,6 +327,17 @@ class OrchestratorStore:
 
     def __exit__(self, *exc_info: object) -> None:
         self.close()
+
+    @contextmanager
+    def ticket_transaction(self) -> Iterator[None]:
+        """工单与双账本共用写事务。读版本号前取得写锁，嵌套调用只由最外层提交。"""
+        with self._lock:
+            if self._conn.in_transaction:
+                yield
+            else:
+                with self._conn:
+                    self._conn.execute("BEGIN IMMEDIATE")
+                    yield
 
     def _recent_rows(self, table: str, column: str, value: str | None, limit: int) -> list[sqlite3.Row]:
         """表名、列名仅由下方三个列表方法指定，过滤值与条数通过参数绑定。"""
@@ -276,6 +379,7 @@ class OrchestratorStore:
         policy_action: PolicyAction | None = None,
         processing_status: str | None = None,
         ticket_id: str | None = None,
+        clear_ticket_id: bool = False,
         error: str | None = None,
     ) -> None:
         """仅更新非 None 的字段，传入空字符串可清除错误信息。"""
@@ -290,10 +394,11 @@ class OrchestratorStore:
                 """
                 UPDATE event_inbox SET admission_verdict = COALESCE(?, admission_verdict),
                     policy_action = COALESCE(?, policy_action), processing_status = COALESCE(?, processing_status),
-                    ticket_id = COALESCE(?, ticket_id), error = COALESCE(?, error), updated_at = ?
+                    ticket_id = CASE WHEN ? THEN NULL ELSE COALESCE(?, ticket_id) END,
+                    error = COALESCE(?, error), updated_at = ?
                 WHERE event_id = ?
                 """,
-                (admission_verdict, policy_action, processing_status, ticket_id, error, time.time(), event_id),
+                (admission_verdict, policy_action, processing_status, clear_ticket_id, ticket_id, error, time.time(), event_id),
             )
             if cursor.rowcount == 0:
                 raise ValueError(f"Unknown event: {event_id}")
@@ -329,7 +434,7 @@ class OrchestratorStore:
         commands = _encode(acceptance_commands)
         ref = _encode(external_ref or {})
         meta = _encode(metadata or {})
-        with self._lock, self._conn:
+        with self.ticket_transaction():
             now = time.time()
             # 短 ID 可能碰撞，仅在主键冲突时重新生成。
             for _ in range(3):
@@ -364,8 +469,10 @@ class OrchestratorStore:
                     ),
                 ).fetchone()
                 if row is not None:
-                    if bind_subscription and source_thread_key:
-                        self._bind_subscription(source_thread_key, ticket_id, now)
+                    self.link_ticket_thread(
+                        ticket_id, source_thread_key, channel=source_channel, chat_id=source_chat_id,
+                        link_mode="owner", linked_by=requester_id, bind_subscription=bind_subscription,
+                    )
                     return _ticket(row)
             raise RuntimeError("Could not allocate a unique ticket ID")
 
@@ -395,7 +502,7 @@ class OrchestratorStore:
                     raise ValueError(f"{name} must be a dict")
                 fields[f"{name}_json"] = _encode(fields.pop(name))
 
-        with self._lock, self._conn:
+        with self.ticket_transaction():
             fields["updated_at"] = time.time()
             assignments = ", ".join(f"{name} = ?" for name in fields)
             row = self._conn.execute(
@@ -414,6 +521,204 @@ class OrchestratorStore:
                 )
             return _ticket(row)
 
+    def append_ticket_event(
+        self,
+        ticket_id: str,
+        event_id: str,
+        role: TicketEventRole,
+        content: str,
+        *,
+        actor_id: str = "",
+        thread_key: str = "",
+        state: TicketEventState = TicketEventState.DELIVERED,
+    ) -> TicketEventRecord:
+        with self.ticket_transaction():
+            row = self._conn.execute(
+                "SELECT * FROM ticket_events WHERE ticket_id = ? AND event_id = ?", (ticket_id, event_id)
+            ).fetchone()
+            if row is not None:
+                return _ticket_event(row)
+            now = time.time()
+            row = self._conn.execute(
+                """
+                INSERT INTO ticket_events (
+                    ticket_id, event_id, seq, role, state, actor_id, thread_key, content, created_at, updated_at,
+                    reroute_count
+                ) SELECT ?, ?, COALESCE(MAX(seq), 0) + 1, ?, ?, ?, ?, ?, ?, ?,
+                    COALESCE((SELECT MAX(reroute_count) FROM ticket_events WHERE event_id = ?), 0)
+                  FROM ticket_events WHERE ticket_id = ? RETURNING *
+                """,
+                (
+                    ticket_id,
+                    event_id,
+                    TicketEventRole(role),
+                    TicketEventState(state),
+                    actor_id,
+                    thread_key,
+                    content,
+                    now,
+                    now,
+                    event_id,
+                    ticket_id,
+                ),
+            ).fetchone()
+            return _ticket_event(row)
+
+    def return_followup(self, ticket_id: str, event_id: str, reason: str) -> TicketEventRecord:
+        """校验与标记共用写锁。事件被改派到另一张工单后也不能再次退回。"""
+        if not reason.strip():
+            raise ValueError("退回原因不能为空")
+        with self.ticket_transaction():
+            row = self._conn.execute(
+                "SELECT * FROM ticket_events WHERE ticket_id = ? AND event_id = ?", (ticket_id, event_id)
+            ).fetchone()
+            if not row or row["role"] != TicketEventRole.FOLLOWUP:
+                raise ValueError("只能退回当前工单的 followup 事件，不能退回 initial 或其他工单的事件")
+            if row["reroute_count"] or self._conn.execute(
+                "SELECT 1 FROM ticket_events WHERE event_id = ? AND reroute_count >= 1", (event_id,)
+            ).fetchone():
+                raise ValueError("该事件已退回过一次，请在当前上下文内直接答复或说明边界")
+            if row["state"] != TicketEventState.READ:
+                raise ValueError("只能退回本轮已读且尚未处理的追问")
+            return self.mark_ticket_events_state(
+                ticket_id, [event_id], TicketEventState.RETURNED, increment_reroute=True, return_reason=reason
+            )[0]
+
+    def mark_ticket_events_state(
+        self,
+        ticket_id: str,
+        event_ids: Sequence[str],
+        state: TicketEventState,
+        *,
+        superseded_by: str | None = None,
+        return_reason: str | None = None,
+        increment_reroute: bool = False,
+    ) -> list[TicketEventRecord]:
+        if not event_ids:
+            return []
+        placeholders = ", ".join("?" for _ in event_ids)
+        with self.ticket_transaction():
+            rows = self._conn.execute(
+                f"""
+                UPDATE ticket_events SET state = ?, superseded_by = COALESCE(?, superseded_by),
+                    return_reason = COALESCE(?, return_reason), reroute_count = reroute_count + ?, updated_at = ?
+                WHERE ticket_id = ? AND event_id IN ({placeholders}) RETURNING *
+                """,
+                (
+                    TicketEventState(state),
+                    superseded_by,
+                    return_reason,
+                    int(increment_reroute),
+                    time.time(),
+                    ticket_id,
+                    *event_ids,
+                ),
+            ).fetchall()
+            return sorted(map(_ticket_event, rows), key=lambda event: event.seq)
+
+    def supersede_ticket_events(
+        self, ticket_id: str, target_event_ids: Sequence[str], *, superseded_by_event_id: str
+    ) -> list[TicketEventRecord]:
+        return self.mark_ticket_events_state(
+            ticket_id, target_event_ids, TicketEventState.SUPERSEDED, superseded_by=superseded_by_event_id
+        )
+
+    def list_ticket_events(
+        self, ticket_id: str, *, states: Sequence[TicketEventState] | None = None
+    ) -> list[TicketEventRecord]:
+        query = "SELECT * FROM ticket_events WHERE ticket_id = ?"
+        params = [ticket_id]
+        if states is not None:
+            if not states:
+                return []
+            query += " AND state IN (" + ", ".join("?" for _ in states) + ")"
+            params.extend(states)
+        with self._lock:
+            rows = self._conn.execute(query + " ORDER BY seq", params).fetchall()
+        return list(map(_ticket_event, rows))
+
+    def list_active_decisions(self, ticket_id: str) -> list[TicketEventRecord]:
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                SELECT * FROM ticket_events WHERE ticket_id = ? AND role IN ('initial', 'followup', 'guidance')
+                    AND state NOT IN ('returned', 'superseded') ORDER BY seq
+                """,
+                (ticket_id,),
+            ).fetchall()
+        return list(map(_ticket_event, rows))
+
+    def has_unprocessed_events(self, ticket_id: str) -> bool:
+        with self._lock:
+            return (
+                self._conn.execute(
+                    "SELECT 1 FROM ticket_events WHERE ticket_id = ? AND state = 'delivered' LIMIT 1", (ticket_id,)
+                ).fetchone()
+                is not None
+            )
+
+    def finish_read_events(self, ticket_id: str, *, replay: bool = False) -> None:
+        """每个工单只有一个执行中的轮次。只结算仍为 READ 的输入，保留撤销和退回状态。"""
+        state = TicketEventState.DELIVERED if replay else TicketEventState.PROCESSED
+        with self.ticket_transaction():
+            self._conn.execute(
+                "UPDATE ticket_events SET state = ?, updated_at = ? WHERE ticket_id = ? AND state = 'read'",
+                (state, time.time(), ticket_id),
+            )
+
+    def save_ticket_artifact(
+        self, ticket_id: str, kind: str, content_text: str, *, content_path: str | Path = "", summary: str = ""
+    ) -> TicketArtifact:
+        data = content_text.encode("utf-8")
+        digest = hashlib.sha256(data).hexdigest()
+        with self.ticket_transaction():
+            latest = self.get_latest_artifact(ticket_id)
+            if latest and latest.sha256 == digest:
+                return replace(latest, is_new_version=False)
+            version = latest.version + 1 if latest else 1
+            if content_path:
+                path = Path(content_path).expanduser().absolute()
+                if path.is_dir() or not path.suffix:
+                    path /= f"v{version}.md"
+                elif self._conn.execute(
+                    "SELECT 1 FROM ticket_artifacts WHERE ticket_id = ? AND content_path = ?", (ticket_id, str(path))
+                ).fetchone():
+                    path = path.with_stem(f"{path.stem}-v{version}")
+                if path.resolve() != path:
+                    raise ValueError("Unexpected link in artifact path")
+                content_path = str(path)
+            artifact = TicketArtifact(ticket_id, version, kind, content_text, str(content_path), digest, summary)
+            self._conn.execute(
+                """
+                INSERT INTO ticket_artifacts (ticket_id, version, kind, content_text, content_path, sha256, summary, created_at)
+                VALUES (:ticket_id, :version, :kind, :content_text, :content_path, :sha256, :summary, :created_at)
+                """,
+                asdict(artifact),
+            )
+            if content_path:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                temp = path.with_suffix(f".{uuid.uuid4().hex}.tmp")
+                try:
+                    temp.write_bytes(data)
+                    temp.replace(path)
+                finally:
+                    temp.unlink(missing_ok=True)
+            return artifact
+
+    def get_latest_artifact(self, ticket_id: str) -> TicketArtifact | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM ticket_artifacts WHERE ticket_id = ? ORDER BY version DESC LIMIT 1", (ticket_id,)
+            ).fetchone()
+        return TicketArtifact(**row) if row else None
+
+    def list_ticket_artifacts(self, ticket_id: str) -> list[TicketArtifact]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM ticket_artifacts WHERE ticket_id = ? ORDER BY version", (ticket_id,)
+            ).fetchall()
+        return [TicketArtifact(**row) for row in rows]
+
     def add_ticket_usage(self, ticket_id: str, cost_usd: float, total_tokens: int) -> TicketRecord:
         """在数据库内原子累加费用和 Token，返回本次写入后的快照。"""
         with self._lock, self._conn:
@@ -427,6 +732,112 @@ class OrchestratorStore:
             if row is None:
                 raise ValueError(f"Unknown ticket: {ticket_id}")
             return _ticket(row)
+
+    def link_ticket_thread(
+        self,
+        ticket_id: str,
+        thread_key: str,
+        *,
+        channel: str = "",
+        chat_id: str = "",
+        link_mode: str = "attached",
+        linked_by: str = "",
+        bind_subscription: bool = False,
+    ) -> None:
+        """引用只提供背景。重复引用不会降级已有的归属或续接关系。"""
+        if link_mode not in ("owner", "attached", "reference_only"):
+            raise ValueError(f"Unknown link mode: {link_mode}")
+        if bind_subscription and link_mode == "reference_only":
+            raise ValueError("A read-only reference cannot own a subscription")
+        with self.ticket_transaction():
+            now = time.time()
+            self._conn.execute(
+                """
+                INSERT INTO ticket_links (ticket_id, thread_key, channel, chat_id, link_mode, linked_by, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(ticket_id, thread_key) DO UPDATE SET
+                    channel = excluded.channel, chat_id = excluded.chat_id, link_mode = excluded.link_mode,
+                    linked_by = excluded.linked_by, created_at = excluded.created_at
+                WHERE ticket_links.link_mode = 'reference_only' AND excluded.link_mode = 'attached'
+                """,
+                (ticket_id, thread_key, channel, chat_id, link_mode, linked_by, now),
+            )
+            if bind_subscription and thread_key:
+                if not self.is_thread_authorized_for_ticket(ticket_id, channel, chat_id, thread_key):
+                    raise ValueError("Ticket link belongs to another source")
+                self._bind_subscription(thread_key, ticket_id, now)
+
+    def list_ticket_links(self, ticket_id: str) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM ticket_links WHERE ticket_id = ? ORDER BY created_at, rowid", (ticket_id,)
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def is_thread_authorized_for_ticket(
+        self, ticket_id: str, channel: str, chat_id: str, thread_key: str
+    ) -> bool:
+        # 原始来源在建单或旧库升级时均写入 owner。来源已知时不能仅凭相同的 thread_key 续接。
+        with self._lock:
+            row = self._conn.execute(
+                """
+                SELECT 1 FROM ticket_links WHERE ticket_id = ? AND thread_key = ?
+                    AND link_mode IN ('owner', 'attached')
+                    AND (channel = '' OR channel = ?) AND (chat_id = '' OR chat_id = ?)
+                """,
+                (ticket_id, thread_key, channel, chat_id),
+            ).fetchone()
+        return row is not None
+
+    def ticket_memory(self, ticket: TicketRecord) -> dict[str, Any]:
+        """Router 的摘要和查询共用同一份有效账本，不读取成果正文。"""
+        tid = ticket.ticket_id
+        with self._lock:
+            decisions = self.list_active_decisions(tid)
+            links = self.list_ticket_links(tid)
+            version = self._conn.execute(
+                "SELECT MAX(version) FROM ticket_artifacts WHERE ticket_id = ?", (tid,)
+            ).fetchone()[0]
+        return {
+            "ticket_id": tid,
+            "kind": ticket.kind.value,
+            "status": ticket.status.value,
+            "title": ticket.title[:120],
+            "goal": ticket.goal[:240],
+            "active_constraints": [e.content[:240] for e in decisions if e.role != TicketEventRole.INITIAL],
+            "source_thread_key": ticket.source_thread_key,
+            "linked_threads": [link["thread_key"] for link in links],
+            "latest_artifact_version": version,
+        }
+
+    def build_router_memory_digest(
+        self, channel: str, chat_id: str, thread_key: str, *, limit: int = 8
+    ) -> list[dict[str, Any]]:
+        """优先保留本话题主订阅和关联任务，再按同会话、全局最近更新的顺序补足。"""
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                SELECT t.*, (s.ticket_id IS NOT NULL) AS subscribed
+                FROM tickets AS t
+                LEFT JOIN ticket_subscriptions AS s
+                    ON s.thread_key = ? AND s.ticket_id = t.ticket_id AND s.active = 1
+                LEFT JOIN ticket_links AS l ON l.thread_key = ? AND l.ticket_id = t.ticket_id
+                WHERE t.status != 'cancelled' OR l.ticket_id IS NOT NULL
+                ORDER BY subscribed DESC, (l.ticket_id IS NOT NULL) DESC,
+                    (t.source_channel = ? AND t.source_chat_id = ?) DESC, t.updated_at DESC, t.rowid DESC
+                LIMIT ?
+                """,
+                (thread_key, thread_key, channel, chat_id, max(0, limit)),
+            ).fetchall()
+            result = []
+            for row in rows:
+                data = dict(row)
+                subscribed = data.pop("subscribed")
+                ticket = _ticket(data)
+                summary = self.ticket_memory(ticket)
+                summary["subscribed"] = bool(subscribed and ticket.status in _FOLLOWUP_STATUSES)
+                result.append(summary)
+            return result
 
     def _bind_subscription(self, thread_key: str, ticket_id: str, now: float) -> None:
         self._conn.execute(
@@ -478,36 +889,43 @@ class OrchestratorStore:
 
     def upsert_heartbeat(self, hb: WorkerHeartbeat) -> None:
         """保存最新心跳快照，迟到的旧心跳不会覆盖新状态。"""
+        data = asdict(hb)
+        data["recent_actions_json"] = _encode(data.pop("recent_actions")[-12:])
+        data["touched_files_json"] = _encode(data.pop("touched_files"))
         with self._lock, self._conn:
             self._conn.execute(
                 """
                 INSERT INTO worker_heartbeats (
                     ticket_id, worker_session_key, phase, last_heartbeat_at, last_tool_name,
-                    consecutive_tool_errors, last_error_signature, iteration, cost_usd, total_tokens
+                    consecutive_tool_errors, last_error_signature, iteration, cost_usd, total_tokens,
+                    recent_actions_json, touched_files_json, stagnant_verifications
                 ) VALUES (
                     :ticket_id, :worker_session_key, :phase, :last_heartbeat_at, :last_tool_name,
-                    :consecutive_tool_errors, :last_error_signature, :iteration, :cost_usd, :total_tokens
+                    :consecutive_tool_errors, :last_error_signature, :iteration, :cost_usd, :total_tokens,
+                    :recent_actions_json, :touched_files_json, :stagnant_verifications
                 )
                 ON CONFLICT(ticket_id) DO UPDATE SET
                     worker_session_key = excluded.worker_session_key, phase = excluded.phase,
                     last_heartbeat_at = excluded.last_heartbeat_at, last_tool_name = excluded.last_tool_name,
                     consecutive_tool_errors = excluded.consecutive_tool_errors,
                     last_error_signature = excluded.last_error_signature, iteration = excluded.iteration,
-                    cost_usd = excluded.cost_usd, total_tokens = excluded.total_tokens
+                    cost_usd = excluded.cost_usd, total_tokens = excluded.total_tokens,
+                    recent_actions_json = excluded.recent_actions_json, touched_files_json = excluded.touched_files_json,
+                    stagnant_verifications = excluded.stagnant_verifications
                 WHERE excluded.last_heartbeat_at >= worker_heartbeats.last_heartbeat_at
                 """,
-                asdict(hb),
+                data,
             )
 
     def get_heartbeat(self, ticket_id: str) -> WorkerHeartbeat | None:
         with self._lock:
             row = self._conn.execute("SELECT * FROM worker_heartbeats WHERE ticket_id = ?", (ticket_id,)).fetchone()
-        return WorkerHeartbeat(**row) if row else None
+        return _heartbeat(row) if row else None
 
     def list_heartbeats(self) -> list[WorkerHeartbeat]:
         with self._lock:
             rows = self._conn.execute("SELECT * FROM worker_heartbeats ORDER BY last_heartbeat_at DESC").fetchall()
-        return [WorkerHeartbeat(**row) for row in rows]
+        return [_heartbeat(row) for row in rows]
 
     def delete_heartbeat(self, ticket_id: str) -> None:
         with self._lock, self._conn:
@@ -535,21 +953,23 @@ class OrchestratorStore:
         """启动恢复使用，调用前应确保旧进程已退出。"""
         with self._lock:
             rows = self._conn.execute(
-                "SELECT * FROM tickets WHERE status IN (?, ?, ?) ORDER BY created_at, rowid",
+                f"SELECT * FROM tickets WHERE {_ORPHAN_FILTER} ORDER BY created_at, rowid",
                 _ORPHAN_STATUSES,
             ).fetchall()
         return [_ticket(row) for row in rows]
 
     def mark_orphans_recoverable(self, reason: str = "process_restart") -> list[TicketRecord]:
         """一次条件更新只返回本次标记的工单，保留订阅、证据和已记账的用量。"""
-        with self._lock, self._conn:
+        with self.ticket_transaction():
             rows = self._conn.execute(
-                """
+                f"""
                 UPDATE tickets SET status = ?, blocked_reason = ?, updated_at = ?
-                WHERE status IN (?, ?, ?) RETURNING *
+                WHERE {_ORPHAN_FILTER} RETURNING *
                 """,
                 (TicketStatus.INTERRUPTED_RECOVERABLE, reason, time.time(), *_ORPHAN_STATUSES),
             ).fetchall()
+            for row in rows:
+                self.finish_read_events(row["ticket_id"], replay=True)
             return [_ticket(row) for row in rows]
 
     def get_summary_stats(self) -> dict[str, Any]:
@@ -579,7 +999,21 @@ class OrchestratorStore:
     get_ticket_async = _async_method(get_ticket)
     list_tickets_async = _async_method(list_tickets)
     update_ticket_async = _async_method(update_ticket)
+    append_ticket_event_async = _async_method(append_ticket_event)
+    mark_ticket_events_state_async = _async_method(mark_ticket_events_state)
+    supersede_ticket_events_async = _async_method(supersede_ticket_events)
+    list_ticket_events_async = _async_method(list_ticket_events)
+    list_active_decisions_async = _async_method(list_active_decisions)
+    has_unprocessed_events_async = _async_method(has_unprocessed_events)
+    finish_read_events_async = _async_method(finish_read_events)
+    save_ticket_artifact_async = _async_method(save_ticket_artifact)
+    get_latest_artifact_async = _async_method(get_latest_artifact)
+    list_ticket_artifacts_async = _async_method(list_ticket_artifacts)
     add_ticket_usage_async = _async_method(add_ticket_usage)
+    link_ticket_thread_async = _async_method(link_ticket_thread)
+    list_ticket_links_async = _async_method(list_ticket_links)
+    is_thread_authorized_for_ticket_async = _async_method(is_thread_authorized_for_ticket)
+    build_router_memory_digest_async = _async_method(build_router_memory_digest)
     bind_subscription_async = _async_method(bind_subscription)
     unbind_subscription_async = _async_method(unbind_subscription)
     deactivate_ticket_subscriptions_async = _async_method(deactivate_ticket_subscriptions)

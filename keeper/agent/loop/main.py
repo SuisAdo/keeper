@@ -110,6 +110,19 @@ class TurnOutcome:
     error_category: str | None = None
 
 
+def _merge_injected(messages: list[dict], injected: list[TurnRequest]) -> None:
+    """迭代开始和末轮退出前共用相同的注入格式，保留附件路径。"""
+    for request in injected:
+        text = request.text or ""
+        paths = [media.path for media in request.media]
+        if paths:
+            prefix = text + "\n" if text else ""
+            text = f"{prefix}[injected message; attached files: {', '.join(paths)}]"
+        if text:
+            messages.append({"role": "user", "content": text})
+            logger.info("inject: merged a mid-turn user message")
+
+
 class ProviderTurnError(RuntimeError):
     """在 Provider 无法完成 Turn 时，向运行边界传播安全、稳定的终止错误。
 
@@ -1278,15 +1291,7 @@ class AgentLoop:
             # 在本次迭代的 LLM 调用前合并所有通过 BusyPolicy.INJECT 注入的用户消息。
             # 携带媒体的注入会在文本中保留文件路径，避免内容静默丢失。
             if drain is not None:
-                for inj in drain():
-                    inj_text = inj.text or ""
-                    inj_paths = [m.path for m in inj.media]
-                    if inj_paths:
-                        prefix = inj_text + "\n" if inj_text else ""
-                        inj_text = f"{prefix}[injected message; attached files: {', '.join(inj_paths)}]"
-                    if inj_text:
-                        messages.append({"role": "user", "content": inj_text})
-                        logger.info("inject: merged a mid-turn user message")
+                _merge_injected(messages, drain())
 
             tool_defs = self.tools.get_definitions()
 
@@ -1569,6 +1574,13 @@ class AgentLoop:
                     reasoning_content=response.reasoning_content,
                     thinking_blocks=response.thinking_blocks,
                 )
+                # 模型等待期间可能又有追问。预算耗尽时保留在邮箱，由 Lane 转成 APPEND。
+                if drain is not None and iteration < self.max_iterations:
+                    late_injected = drain()
+                    if late_injected:
+                        _merge_injected(messages, late_injected)
+                        prev_had_tool_calls = False
+                        continue
                 final_content = clean
                 break
 
@@ -2064,7 +2076,8 @@ class AgentLoop:
         for index, m in enumerate(messages[skip:]):
             entry = dict(m)
             role, content = entry.get("role"), entry.get("content")
-            if origin is Origin.SUBAGENT and index == 0 and role == "user":
+            # 独立工单使用后台并发池，但首条输入也是会话历史的 user 起点。
+            if origin is Origin.SUBAGENT and index == 0 and role == "user" and not session.key.startswith("worker:"):
                 continue
             if entry.get("_recovery_synthetic"):
                 continue  # #1a 合成恢复推动消息——绝不持久化脚手架

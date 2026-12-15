@@ -121,13 +121,20 @@ keeper tickets list --workspace . --limit 10
 keeper tickets show T-12345678 --workspace . --json
 ```
 
-重点查看 `status`、`blocked_reason`、`subscriptions` 和 `heartbeat`。对修复候选，核对 `evidence.base_sha`、`changed_files`、`patch_path` 指向的内容、`patch_sha256`、`verifier_commands`、`exit_code` 与 `log_excerpt`。Issue 草稿查看 `result_summary`。
+重点查看 `status`、`blocked_reason`、`subscriptions` 和 `heartbeat`。对修复候选，核对 `evidence.base_sha`、`changed_files`、`patch_path` 指向的内容、`patch_sha256`、`verifier_commands`、`exit_code` 与 `log_excerpt`。`result_summary` 只显示摘要，审批 Issue 前请查看最新版本的完整草稿。
+
+### 追问、改口与跨来源续接
+
+- 同话题、权限相容的首发请求可以合并协调。`router_coalesce_window_ms` 默认为 `0`，只合并已经排队的请求。
+- 明确说明要撤销哪条旧限制以及替代要求。Worker 可调用 `manage_ticket_context` 更新有效决定账本，保留原目标与其他约束。结单前会检查未读追问。纯确认不覆盖既有成果，也不重复催审批。
+- 同话题插入无关问题时，Worker 可调用 `return_event_to_router`，系统自动重新鉴权并路由。每条追问最多退回一次，独立问答可保留原工单订阅。
+- 例如在 GitHub Issue 评论中写“续接 T-12345678，补充空购物车用例”。Router 可通过 `link_ticket_context` 的 `attach_thread` 关联新话题。只有维护者、系统或原请求人可以续接。`reference_only` 仅提供只读背景。
 
 | 状态 | 含义与下一步 |
 | --- | --- |
 | `candidate_ready` | 等待审查补丁或草稿。确认无误后再审批 |
 | `verification_failed` | 验收失败且重试用尽，查看失败的命令与输出 |
-| `blocked` | 可能是空补丁、连续同样的工具错误或预算超限，先检查原因 |
+| `blocked` | 先检查空补丁、重复错误或预算超限。若原因为 `watchdog_goal_drift:*`，检查动作循环、超出 `scope_paths` 的改动或连续验收停滞，再补充指引 |
 | `interrupted_recoverable` | 可能是心跳超时、关停中断或进程重启，检查工作树和会话 |
 | `completed`、`cancelled`、`approved_delivered` | 工单已关闭，话题订阅已解除 |
 
@@ -157,11 +164,13 @@ keeper tickets show T-12345678 --workspace . --json
 | `orchestrator/worktrees/<ticket_id>/repair/` | 可继续修改的工单修复树 |
 | `orchestrator/worktrees/<ticket_id>/verify-*/` | 临时验收树 |
 | `orchestrator/artifacts/<ticket_id>/candidate.patch` | 候选补丁 |
+| `orchestrator/artifacts/<ticket_id>/v<版本号>.md` | 按版本保存的成果全文 |
 
 要离线复现上述机制，在 Keeper 源码根目录运行完整的 [KeeperBench 编排实验](../../benchmarks/keeperbench/README.md)。
 
 ```sh
 python -m benchmarks.keeperbench.packs.orchestrator.experiments --output .keeper/evidence/keeperbench-orchestrator/report.json
+python -m benchmarks.keeperbench.packs.orchestrator.e2e_comparison --output .keeper/evidence/keeperbench-orchestrator/e2e-comparison.json
 ```
 
-该实验使用脚本化模型和本地 Git 仓库，只覆盖固定输入下的编排行为。
+总报告的 `e2e_architecture_comparison` 也可用第二条命令单独生成。查看 `checks` 与 `arms`，对比单会话、无直通双层、模拟旧版直通和完整 Keeper 在六个交错场景中的成果、打扰次数和模型调用。加 `--quick` 可缩短突发与确认序列。模型和 Forge 使用本地脚本，Git 验收实际运行，结果仅适用于固定负载，不能作为生产 SLA 依据。
