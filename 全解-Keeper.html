@@ -1,0 +1,1949 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>全解-Keeper —— 架构原理、导学概念落地与深度设计</title>
+  <style>
+    :root {
+      --bg: #F8FAFC;
+      --surface: #FFFFFF;
+      --surface-2: #F1F5F9;
+      --surface-hover: #E2E8F0;
+      --text: #0F172A;
+      --text-secondary: #334155;
+      --text-muted: #64748B;
+      --border: #E2E8F0;
+      --border-strong: #CBD5E1;
+      --accent: #2563EB;
+      --accent-strong: #1D4ED8;
+      --accent-soft: #EFF6FF;
+      --teal: #0D9488;
+      --teal-soft: #F0FDFA;
+      --warn: #D97706;
+      --warn-soft: #FFFBEB;
+      --danger: #E11D48;
+      --danger-soft: #FFF1F2;
+      --code-bg: #F1F5F9;
+      --code-text: #0F172A;
+      --mark-bg: #FEF08A;
+      --mark-active: #F97316;
+      --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.06);
+      --shadow-md: 0 6px 20px rgba(15, 23, 42, 0.07);
+
+      --svg-canvas: #F8FAFC;
+      --svg-node: #FFFFFF;
+      --svg-node-highlight: #EFF6FF;
+      --svg-border: #CBD5E1;
+      --svg-border-strong: #94A3B8;
+      --svg-text: #0F172A;
+      --svg-muted: #475569;
+      --svg-accent: #2563EB;
+      --svg-accent-strong: #1E40AF;
+      --svg-teal: #0F766E;
+      --svg-warn: #B45309;
+      --svg-head-accent: #DBEAFE;
+      --svg-head-teal: #CCFBF1;
+      --svg-head-warn: #FEF3C7;
+      --svg-head-muted: #E2E8F0;
+    }
+
+    [data-theme="dark"] {
+      --bg: #0B1120;
+      --surface: #111827;
+      --surface-2: #0F172A;
+      --surface-hover: #1E293B;
+      --text: #F1F5F9;
+      --text-secondary: #CBD5E1;
+      --text-muted: #94A3B8;
+      --border: #1E293B;
+      --border-strong: #334155;
+      --accent: #60A5FA;
+      --accent-strong: #93C5FD;
+      --accent-soft: rgba(37, 99, 235, 0.16);
+      --teal: #2DD4BF;
+      --teal-soft: rgba(13, 148, 136, 0.14);
+      --warn: #FBBF24;
+      --warn-soft: rgba(217, 119, 6, 0.14);
+      --danger: #FB7185;
+      --danger-soft: rgba(225, 29, 72, 0.14);
+      --code-bg: #1E293B;
+      --code-text: #E2E8F0;
+      --mark-bg: #854D0E;
+      --mark-active: #EA580C;
+      --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.35);
+      --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.45);
+
+      --svg-canvas: #0F172A;
+      --svg-node: #111827;
+      --svg-node-highlight: #172554;
+      --svg-border: #334155;
+      --svg-border-strong: #475569;
+      --svg-text: #F1F5F9;
+      --svg-muted: #94A3B8;
+      --svg-accent: #60A5FA;
+      --svg-accent-strong: #93C5FD;
+      --svg-teal: #2DD4BF;
+      --svg-warn: #FBBF24;
+      --svg-head-accent: #1E3A8A;
+      --svg-head-teal: #134E4A;
+      --svg-head-warn: #78350F;
+      --svg-head-muted: #1E293B;
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; font-size: 16px; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+      line-height: 1.76;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .progress-track {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 3px;
+      background: transparent;
+      z-index: 100;
+    }
+    .progress-bar {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--accent), var(--teal));
+      transition: width 0.08s linear;
+    }
+
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 90;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 9px 20px;
+      background: color-mix(in srgb, var(--surface) 88%, transparent);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+    }
+    .topbar-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+    .menu-btn {
+      display: none;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 5px 10px;
+      cursor: pointer;
+      font-size: 13.5px;
+    }
+    .doc-switcher {
+      display: inline-flex;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 2px;
+      gap: 2px;
+    }
+    .switch-pill {
+      text-decoration: none;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text-muted);
+      padding: 4px 10px;
+      border-radius: 7px;
+      white-space: nowrap;
+      transition: background 0.14s, color 0.14s;
+    }
+    .switch-pill:hover { color: var(--text); }
+    .switch-pill.current {
+      background: var(--surface);
+      color: var(--accent);
+      box-shadow: var(--shadow-sm);
+    }
+    .brand-tag {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--teal);
+      background: var(--teal-soft);
+      padding: 2px 9px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+
+    .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      flex-wrap: wrap;
+    }
+    .search-box {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 4px 10px;
+    }
+    .search-box:focus-within {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-soft);
+    }
+    .search-input {
+      border: none;
+      background: transparent;
+      color: var(--text);
+      font-size: 13px;
+      width: 190px;
+      outline: none;
+    }
+    .search-input::placeholder { color: var(--text-muted); }
+    .search-count {
+      font-size: 12px;
+      color: var(--text-muted);
+      white-space: nowrap;
+      min-width: 42px;
+      text-align: right;
+    }
+    .icon-btn {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text-secondary);
+      border-radius: 7px;
+      padding: 4px 9px;
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.15s, color 0.15s;
+    }
+    .icon-btn:hover {
+      background: var(--surface-hover);
+      color: var(--text);
+    }
+    .icon-btn.active-mode {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    .layout {
+      display: grid;
+      grid-template-columns: 300px minmax(0, 1fr);
+      max-width: 1440px;
+      margin: 0 auto;
+    }
+
+    .sidebar {
+      position: sticky;
+      top: 53px;
+      height: calc(100vh - 53px);
+      overflow-y: auto;
+      padding: 20px 16px 40px 20px;
+      border-right: 1px solid var(--border);
+      background: var(--surface-2);
+    }
+    .sidebar-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      color: var(--text-muted);
+      margin-bottom: 12px;
+    }
+    .toc-toggle-all {
+      border: none;
+      background: transparent;
+      color: var(--accent);
+      font-size: 12px;
+      cursor: pointer;
+      padding: 2px 4px;
+    }
+    .toc-group { margin-bottom: 8px; }
+    .toc-link {
+      display: block;
+      text-decoration: none;
+      border-radius: 7px;
+      transition: background 0.12s, color 0.12s;
+      line-height: 1.44;
+    }
+    .toc-l2 {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--text);
+      padding: 6px 10px;
+    }
+    .toc-children {
+      padding-left: 10px;
+      border-left: 1.5px solid var(--border);
+      margin: 2px 0 6px 10px;
+    }
+    .toc-children.collapsed { display: none; }
+    .toc-l3 {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      padding: 4px 9px;
+      margin: 1px 0;
+    }
+    .toc-l4 {
+      font-size: 12px;
+      color: var(--text-muted);
+      padding: 3px 9px 3px 16px;
+      margin: 1px 0;
+    }
+    .toc-link:hover {
+      background: var(--surface-hover);
+      color: var(--text);
+    }
+    .toc-link.active {
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 650;
+    }
+
+    .content-wrap {
+      padding: 32px 44px 88px;
+      min-width: 0;
+    }
+    .doc-article {
+      max-width: 950px;
+      margin: 0 auto;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 44px 52px 60px;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .doc-h1 {
+      font-size: 27px;
+      line-height: 1.32;
+      margin: 0 0 20px;
+      letter-spacing: -0.01em;
+      color: var(--text);
+    }
+    .doc-h2 {
+      font-size: 21.5px;
+      line-height: 1.38;
+      margin: 42px 0 18px;
+      padding-bottom: 10px;
+      border-bottom: 2px solid var(--border);
+      color: var(--text);
+      scroll-margin-top: 74px;
+    }
+    .doc-h3 {
+      font-size: 17.5px;
+      line-height: 1.42;
+      margin: 28px 0 12px;
+      padding-left: 11px;
+      border-left: 3.5px solid var(--accent);
+      color: var(--text);
+      scroll-margin-top: 74px;
+    }
+    .doc-h4 {
+      font-size: 15.4px;
+      line-height: 1.48;
+      margin: 20px 0 8px;
+      color: var(--accent-strong);
+      scroll-margin-top: 74px;
+    }
+    p { margin: 10px 0 14px; color: var(--text-secondary); }
+    strong { color: var(--text); font-weight: 650; }
+    code {
+      font-family: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+      font-size: 0.88em;
+      background: var(--code-bg);
+      color: var(--code-text);
+      padding: 2px 6px;
+      border-radius: 5px;
+      border: 1px solid var(--border);
+    }
+    .section-divider {
+      border: none;
+      border-top: 1px solid var(--border);
+      margin: 32px 0;
+    }
+
+    ul, ol {
+      margin: 8px 0 16px;
+      padding-left: 22px;
+      color: var(--text-secondary);
+    }
+    li { margin: 6px 0; }
+    li.qa-item {
+      margin-top: 14px;
+      padding: 12px 16px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-left: 3.5px solid var(--teal);
+      border-radius: 10px;
+      list-style: none;
+      margin-left: -18px;
+    }
+    li.qa-answer { margin-top: 6px; color: var(--text-secondary); }
+
+    /* Interactive Checkboxes */
+    li.task-li { list-style: none; margin-left: -18px; }
+    .task-label {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 8px 12px;
+      border-radius: 8px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      cursor: pointer;
+    }
+    .task-cb {
+      margin-top: 5px;
+      width: 16px;
+      height: 16px;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+
+    /* Prediction Q-Cards for 面经-Keeper */
+    .pred-qcard {
+      margin: 18px 0 24px;
+      padding: 18px 22px 14px;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-left: 4px solid var(--accent);
+      border-radius: 13px;
+      box-shadow: var(--shadow-sm);
+      transition: border-color 0.15s;
+    }
+    .pred-qcard.mastered {
+      border-left-color: var(--teal);
+      background: color-mix(in srgb, var(--teal-soft) 36%, var(--surface));
+    }
+    .pred-qcard-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 14px;
+      margin-bottom: 10px;
+    }
+    .pred-h4 { margin: 0; font-size: 16px; color: var(--text); }
+    .mastery-btn {
+      flex-shrink: 0;
+      border: 1px solid var(--border-strong);
+      background: var(--surface-2);
+      color: var(--text-muted);
+      border-radius: 999px;
+      padding: 3px 11px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .pred-qcard.mastered .mastery-btn {
+      background: var(--teal);
+      border-color: var(--teal);
+      color: #FFFFFF;
+    }
+    li.followup-point {
+      margin-top: 10px;
+      padding: 9px 13px;
+      background: var(--warn-soft);
+      border-left: 3px solid var(--warn);
+      border-radius: 7px;
+      list-style: none;
+      margin-left: -18px;
+    }
+    .jump-quanjie {
+      display: inline-block;
+      margin-left: 6px;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--accent);
+      text-decoration: none;
+    }
+    .jump-quanjie:hover { text-decoration: underline; }
+
+    /* Blind Self-Test Mode Blur */
+    body.blind-mode li.answer-points > ul,
+    body.blind-mode li.answer-points > ol {
+      filter: blur(6px);
+      user-select: none;
+      cursor: pointer;
+      transition: filter 0.18s ease;
+    }
+    body.blind-mode li.answer-points.revealed > ul,
+    body.blind-mode li.answer-points.revealed > ol,
+    body.blind-mode li.answer-points:hover > ul {
+      filter: none;
+      user-select: auto;
+    }
+
+    /* Status Badges in Matrix */
+    .status-pill {
+      display: inline-block;
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .status-ok { background: var(--teal-soft); color: var(--teal); border: 1px solid color-mix(in srgb, var(--teal) 35%, transparent); }
+    .status-part { background: var(--warn-soft); color: var(--warn); border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); }
+    .status-gap { background: var(--accent-soft); color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); }
+    .status-hot { background: var(--danger-soft); color: var(--danger); border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent); }
+
+    /* Callouts */
+    .note-card {
+      margin: 16px 0 22px;
+      padding: 13px 18px;
+      background: var(--surface-2);
+      border-left: 4px solid var(--text-muted);
+      border-radius: 0 10px 10px 0;
+      color: var(--text-secondary);
+      font-size: 14.5px;
+    }
+    .resume-card {
+      margin: 14px 0 20px;
+      padding: 14px 18px;
+      background: var(--teal-soft);
+      border: 1px solid color-mix(in srgb, var(--teal) 32%, var(--border));
+      border-left: 4px solid var(--teal);
+      border-radius: 10px;
+    }
+    .resume-badge {
+      display: inline-block;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--teal);
+      margin-bottom: 4px;
+    }
+    .resume-body { font-size: 14.5px; color: var(--text); }
+    .oral-card {
+      margin: 14px 0 22px;
+      background: var(--accent-soft);
+      border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--border));
+      border-left: 4px solid var(--accent);
+      border-radius: 12px;
+      padding: 12px 18px 15px;
+    }
+    .oral-inline { margin-top: 10px; }
+    .oral-card-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 6px;
+    }
+    .oral-badge { font-size: 11.5px; font-weight: 700; color: var(--accent); }
+    .copy-btn {
+      border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border));
+      background: var(--surface);
+      color: var(--accent);
+      border-radius: 6px;
+      padding: 2px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .copy-btn:hover { background: var(--accent); color: #FFFFFF; }
+    .oral-body { font-size: 14.8px; color: var(--text); line-height: 1.78; }
+
+    .redline-box {
+      margin: 16px 0 24px;
+      padding: 16px 20px 10px;
+      background: var(--danger-soft);
+      border: 1px solid color-mix(in srgb, var(--danger) 35%, var(--border));
+      border-left: 4.5px solid var(--danger);
+      border-radius: 12px;
+    }
+    .redline-box-header { font-size: 14px; font-weight: 700; color: var(--danger); margin-bottom: 8px; }
+    .redline-list li { margin: 8px 0; color: var(--text); }
+
+    .table-wrap {
+      overflow-x: auto;
+      margin: 16px 0 24px;
+      border: 1px solid var(--border);
+      border-radius: 11px;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 13.6px; line-height: 1.6; }
+    thead th {
+      background: var(--surface-2);
+      color: var(--text);
+      font-weight: 700;
+      padding: 10px 13px;
+      border-bottom: 1.5px solid var(--border-strong);
+      white-space: nowrap;
+    }
+    tbody td {
+      padding: 10px 13px;
+      border-bottom: 1px solid var(--border);
+      color: var(--text-secondary);
+      vertical-align: top;
+    }
+    tbody tr:last-child td { border-bottom: none; }
+    tbody tr:nth-child(even) { background: color-mix(in srgb, var(--surface-2) 45%, transparent); }
+
+    .diagram-card {
+      margin: 20px 0 26px;
+      padding: 16px 16px 12px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+    }
+    .diagram-scroll { overflow-x: auto; }
+    .arch-svg {
+      display: block;
+      width: 100%;
+      min-width: 720px;
+      height: auto;
+      font-family: "Inter", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    .diagram-caption {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-top: 10px;
+      padding: 0 4px;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text-muted);
+    }
+    .mermaid-details summary { cursor: pointer; font-weight: 500; color: var(--accent); user-select: none; }
+    .mermaid-details pre {
+      margin: 8px 0 0;
+      padding: 10px 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 12px;
+      color: var(--text-secondary);
+      overflow-x: auto;
+    }
+
+    .math-block {
+      margin: 12px 0;
+      padding: 10px 18px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      text-align: center;
+      font-family: "Cambria Math", "Times New Roman", Georgia, serif;
+      font-size: 18px;
+      color: var(--text);
+    }
+    .math-inline { font-family: "Cambria Math", "Times New Roman", Georgia, serif; font-size: 1.05em; padding: 0 2px; }
+    .math-op { color: var(--text-muted); }
+
+    mark.search-hit { background: var(--mark-bg); color: var(--text); padding: 1px 2px; border-radius: 3px; }
+    mark.search-hit.current { background: var(--mark-active); color: #FFFFFF; outline: 2px solid var(--mark-active); }
+
+    .back-top {
+      position: fixed;
+      right: 24px;
+      bottom: 24px;
+      z-index: 80;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--text);
+      border-radius: 999px;
+      padding: 8px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      box-shadow: var(--shadow-md);
+      cursor: pointer;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s;
+    }
+    .back-top.visible { opacity: 1; pointer-events: auto; }
+
+    @media (max-width: 1080px) {
+      .layout { grid-template-columns: 1fr; }
+      .menu-btn { display: inline-flex; }
+      .sidebar {
+        position: fixed;
+        top: 53px;
+        left: 0;
+        bottom: 0;
+        width: 292px;
+        z-index: 95;
+        transform: translateX(-102%);
+        transition: transform 0.22s ease;
+        box-shadow: var(--shadow-md);
+      }
+      .sidebar.open { transform: translateX(0); }
+      .content-wrap { padding: 20px 16px 64px; }
+      .doc-article { padding: 26px 20px 40px; }
+      .search-input { width: 125px; }
+      .brand-tag { display: none; }
+    }
+
+    @media print {
+      body { background: #FFFFFF !important; color: #000000 !important; font-size: 11pt; }
+      body.blind-mode li.answer-points > ul { filter: none !important; }
+      .progress-track, .topbar, .sidebar, .back-top, .copy-btn, .mastery-btn, .mermaid-details { display: none !important; }
+      .layout { display: block; }
+      .content-wrap { padding: 0; }
+      .doc-article { border: none; box-shadow: none; padding: 0; max-width: 100%; }
+      .diagram-card, .oral-card, .resume-card, .redline-box, .pred-qcard, .table-wrap, li.qa-item {
+        break-inside: avoid;
+        page-break-inside: avoid;
+      }
+      .arch-svg { min-width: 0; width: 100%; }
+    }
+  </style>
+</head>
+<body data-doc="quanjie">
+  <div class="progress-track"><div class="progress-bar" id="progressBar"></div></div>
+
+  <header class="topbar">
+    <div class="topbar-left">
+      <button type="button" class="menu-btn" id="menuBtn" aria-label="切换目录">☰ 目录</button>
+      <div class="doc-switcher" role="navigation" aria-label="配套文档切换">
+        <a class="switch-pill" href="./导学-Keeper.html">🧭 导学-Keeper</a><a class="switch-pill current" href="./全解-Keeper.html">📘 全解-Keeper</a><a class="switch-pill" href="./面经-Keeper.html">🎯 面经-Keeper</a>
+      </div>
+      <span class="brand-tag" id="subBadge">架构原理 · 概念落地 · 100% 岗位矩阵覆盖</span>
+    </div>
+    <div class="topbar-right">
+      
+      <div class="search-box">
+        <input type="search" id="searchInput" class="search-input" placeholder="全文检索 (/ 或 Ctrl+K)..." aria-label="全文关键词检索">
+        <span class="search-count" id="searchCount"></span>
+        <button type="button" class="icon-btn" id="prevHitBtn" title="上一个匹配 (Shift+Enter)">▲</button>
+        <button type="button" class="icon-btn" id="nextHitBtn" title="下一个匹配 (Enter)">▼</button>
+      </div>
+      <button type="button" class="icon-btn" id="themeBtn" title="切换亮色 / 暗色护眼主题">🌙 暗色</button>
+      <button type="button" class="icon-btn" id="printBtn" title="打印或导出 PDF">🖨️ 打印/PDF</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside class="sidebar" id="sidebar" aria-label="章节导航">
+      <div class="sidebar-header">
+        <span>全解章节导航</span>
+        <button type="button" class="toc-toggle-all" id="tocToggleBtn">折叠子项</button>
+      </div>
+      <nav id="tocNav">
+<div class="toc-group">
+<a class="toc-link toc-l2" href="#sec-2" data-target="sec-2">第一部分：架构总览与自我介绍</a>
+<div class="toc-children">
+<a class="toc-link toc-l3" href="#sec-3" data-target="sec-3">1. 系统定位与四层职责解耦架构</a>
+<a class="toc-link toc-l3" href="#sec-4" data-target="sec-4">2. 面试自我介绍口播稿</a>
+</div>
+</div>
+<div class="toc-group">
+<a class="toc-link toc-l2" href="#sec-7" data-target="sec-7">第二部分：三代架构演进与范式对比（为什么做成现在这样）</a>
+<div class="toc-children">
+<a class="toc-link toc-l3" href="#sec-8" data-target="sec-8">1. 三代架构演进全景</a>
+<a class="toc-link toc-l3" href="#sec-9" data-target="sec-9">2. 三代形态核心维度对比</a>
+<a class="toc-link toc-l3" href="#sec-10" data-target="sec-10">3. 两次关键跃迁的工程取舍逻辑</a>
+<a class="toc-link toc-l3" href="#sec-11" data-target="sec-11">4. 高频直球防守应答</a>
+</div>
+</div>
+<div class="toc-group">
+<a class="toc-link toc-l2" href="#sec-12" data-target="sec-12">第三部分：Agent 工程核心概念在 Keeper 中的落地全景（导学映射专章）</a>
+<div class="toc-children">
+<a class="toc-link toc-l3" href="#sec-13" data-target="sec-13">0. 六大核心概念落地总览映射表</a>
+<a class="toc-link toc-l3" href="#sec-14" data-target="sec-14">1. Harness Engineering（确定性控制外壳）在项目中的落地</a>
+<a class="toc-link toc-l3" href="#sec-15" data-target="sec-15">2. Memory（分层记忆体系与维护场景的确定性取舍）在项目中的落地</a>
+<a class="toc-link toc-l3" href="#sec-16" data-target="sec-16">3. Context Engineering（预算化上下文工程与前缀稳态）在项目中的落地</a>
+<a class="toc-link toc-l3" href="#sec-17" data-target="sec-17">4. Multi-Agent Orchestration（单入口双层动态编排）在项目中的落地</a>
+<a class="toc-link toc-l3" href="#sec-18" data-target="sec-18">5. Tool &amp; Sandbox Isolation（工具副作用契约与双工作树物理隔离）在项目中的落地</a>
+<a class="toc-link toc-l3" href="#sec-19" data-target="sec-19">6. Async Runtime &amp; Evaluation Harness（异步运行时与防刷榜评测）在项目中的落地</a>
+</div>
+</div>
+<div class="toc-group">
+<a class="toc-link toc-l2" href="#sec-20" data-target="sec-20">第四部分：端到端核心链路、状态机与存储分层设计</a>
+<div class="toc-children">
+<a class="toc-link toc-l3" href="#sec-21" data-target="sec-21">1. 全局端到端架构与数据流图</a>
+<a class="toc-link toc-l3" href="#sec-22" data-target="sec-22">2. 工单全生命周期状态机与关键流转边界</a>
+<a class="toc-link toc-l3" href="#sec-23" data-target="sec-23">3. 七类逻辑存储模型与“元数据—大产物分离”设计</a>
+<a class="toc-link toc-l3" href="#sec-24" data-target="sec-24">4. 典型端到端执行闭环（串联 4 类高难并发边界）</a>
+</div>
+</div>
+<div class="toc-group">
+<a class="toc-link toc-l2" href="#sec-25" data-target="sec-25">第五部分：简历 5 大条目深度设计拆解（含并发控制与方案取舍）</a>
+<div class="toc-children">
+<a class="toc-link toc-l3" href="#sec-26" data-target="sec-26">【第 1 条】多 Agent 动态编排</a>
+<a class="toc-link toc-l3" href="#sec-32" data-target="sec-32">【第 2 条】上下文工程与缓存优化</a>
+<a class="toc-link toc-l3" href="#sec-38" data-target="sec-38">【第 3 条】自主修复与独立验收</a>
+<a class="toc-link toc-l3" href="#sec-44" data-target="sec-44">【第 4 条】Agent Runtime 与异常治理</a>
+<a class="toc-link toc-l3" href="#sec-50" data-target="sec-50">【第 5 条】Evaluation Harness 与架构优化</a>
+</div>
+</div>
+<div class="toc-group">
+<a class="toc-link toc-l2" href="#sec-56" data-target="sec-56">第六部分：高频跨界扩展追问与分布式架构演进</a>
+<div class="toc-children">
+<a class="toc-link toc-l3" href="#sec-57" data-target="sec-57">1. Function Calling 与 MCP 协议在系统中如何协同落地与容错？</a>
+<a class="toc-link toc-l3" href="#sec-58" data-target="sec-58">2. 代码仓库维护场景为何采用 Agentic Search 而非静态向量 RAG？若拓展至非代码长文档知识库问答又该如何设计混合 RAG？</a>
+<a class="toc-link toc-l3" href="#sec-59" data-target="sec-59">3. 本系统的异步事件驱动模型与 Redis 的 Reactor 事件循环有何异同？</a>
+<a class="toc-link toc-l3" href="#sec-60" data-target="sec-60">4. 若从单仓自托管扩展至百仓多租户高并发平台，如何演进为分布式架构？</a>
+<a class="toc-link toc-l3" href="#sec-61" data-target="sec-61">5. 若基于本系统沉淀的运行轨迹做 Agent 经验进化（Skill 演进）或后训练蒸馏（SFT / DPO），如何设计数据飞轮？（下一阶段演进设计）</a>
+<a class="toc-link toc-l3" href="#sec-62" data-target="sec-62">6. 【压力面高频防守】后台默认仅 3 路并发修码，设计分片锁、微批、约束账本、双工作树与六类熔断是否属于“为了写简历过度设计”？若必须做减法先砍哪个模块？</a>
+</div>
+</div>
+<div class="toc-group">
+<a class="toc-link toc-l2" href="#sec-63" data-target="sec-63">第七部分：核心指标口径速查与面试 5 条红线</a>
+<div class="toc-children">
+<a class="toc-link toc-l3" href="#sec-64" data-target="sec-64">1. 简历与扩展全量数据口径速查表</a>
+<a class="toc-link toc-l3" href="#sec-65" data-target="sec-65">2. 面试严禁触碰的 5 条红线</a>
+</div>
+</div>
+      </nav>
+    </aside>
+
+    <div class="content-wrap">
+      <main class="doc-article" id="docMain">
+<h1 id="sec-1" class="doc-h1">全解-Keeper：项目面试全解（架构原理、概念落地与深度设计版）</h1>
+<blockquote class="note-card"><strong>文档定位</strong>：本文档与《导学-Keeper》《面经-Keeper》配套对应，严格对照简历中的 <strong>Keeper：事件驱动的多 Agent 代码维护系统（2026.10 - 2026.12）</strong>，完整覆盖 <strong>AI Agent 应用工程岗 8 大核心能力矩阵</strong>（多 Agent 编排、分层记忆与 Context 工程、推理降本与并发、Harness 验收与熔断恢复、离线评测与可观测、代码检索/混合 RAG 与 MCP、多租户分布式演进、轨迹蒸馏与经验飞轮演进）。<strong>全文不出现具体源码文件名、类名、函数名或内部私有字段</strong>，全部采用可直接向面试官复述的规范系统工程语言。</blockquote>
+<hr class="section-divider">
+<h2 id="sec-2" class="doc-h2">第一部分：架构总览与自我介绍</h2>
+<h3 id="sec-3" class="doc-h3">1. 系统定位与四层职责解耦架构</h3>
+<p><strong>Keeper</strong> 是面向开源代码仓库长周期维护场景自研的 <strong>事件驱动型多 Agent 运行时与确定性控制套件（Agent Runtime &amp; Harness）</strong>。它打破了传统“人工发起—单轮被动响应”的交互模式，常驻监听即时通讯群聊与代码托管平台事件流，在严格的权限边界、物理工作区隔离与人工审批兜底下，自主完成多任务并发分流、代码隔离修复、干净基线回归验证与崩溃恢复。</p>
+<p>系统围绕 <strong>“控制面与执行面分离、修改者与验证者分离、运行态与持久态分离”</strong> 三大工程原则，划分为 <strong>4 个职责解耦的核心层级</strong>：</p>
+<div class="table-wrap"><table><thead><tr><th style="text-align:left">架构层级</th><th style="text-align:left">角色定位</th><th style="text-align:left">核心职责与权限安全边界</th></tr></thead><tbody><tr><td style="text-align:left"><strong>事件接入与策略门禁层</strong></td><td style="text-align:left">统一入口与第一道安全防线</td><td style="text-align:left">接入飞书群聊长连接与 GitHub、Gitee Webhook；执行<strong>锁外原子幂等去重</strong>、防机器人自回声、三模式策略过滤（关闭 / 观察仅审计 / 自动触发）、RBAC 角色鉴权与同话题权限兼容微批合并，将重复、越权与低信噪比流量挡在模型调用之前。</td></tr><tr><td style="text-align:left"><strong>路由协调层（Router）</strong></td><td style="text-align:left">控制面 / 只读调度中枢</td><td style="text-align:left">维护受条数与字数硬约束的全局在途工单摘要，负责首发请求建单、活跃话题订阅建立、跨渠道工单关联与统一回执收敛。<strong>遵循最小权限原则，仅持有工单编排与只读查询能力，物理隔离文件写入与命令执行工具。</strong></td></tr><tr><td style="text-align:left"><strong>任务执行层（Worker）</strong></td><td style="text-align:left">执行面 / 隔离工作单元</td><td style="text-align:left">按工单分配独立执行会话、独立结构化约束账本与独立的 Git Worktree 修复目录；通过两阶段上下文组装与滚动前缀缓存保障长程推理连续性；支持将超出当前工单范围的直通插话主动退回事件总线重新鉴权分流。</td></tr><tr><td style="text-align:left"><strong>独立验证与运行态监控层（Verifier &amp; Watchdog）</strong></td><td style="text-align:left">质量门禁与外部守护面</td><td style="text-align:left"><strong>Verifier</strong> 基于同一基准提交新建干净临时工作树重放补丁并执行冻结回归测试，阻断模型自验收假阳性，失败日志裁剪后作为环境反馈驱动有限自修；<strong>Watchdog</strong> 独立于执行协程巡检持久化心跳，覆盖三类运行故障与三类目标偏离硬熔断，并负责进程崩溃重启后的孤儿工单幂等恢复。</td></tr></tbody></table></div>
+<hr class="section-divider">
+<h3 id="sec-4" class="doc-h3">2. 面试自我介绍口播稿</h3>
+<h4 id="sec-5" class="doc-h4">简短版（约 30 秒，用于开场快速建立技术印象）</h4>
+<div class="oral-card"><div class="oral-card-bar"><span class="oral-badge">30 秒开场口播</span><button type="button" class="copy-btn" data-copy="Keeper 是我面向开源仓库长周期维护场景自研的事件驱动多 Agent 代码维护系统。它常驻接入飞书群聊与 GitHub、Gitee Webhook，支持多研发任务并发推进。架构上，我围绕 Harness 确定性控制思想，设计了只读 Router 与隔离 Worker 分离的双层编排，结合分层记忆治理与工单有效约束账本、两阶段预算化上下文组装与四断点滚动缓存、基于双 Git Worktree 的隔离修复与干净基线独立验收，以及基于 SQLite WAL 和外部 Watchdog 的目标偏离熔断与崩溃恢复；最后通过冻结配置的四臂同负载 Evaluation Harness 与低开销全链路 Tracing，把概率型大模型收敛成了可控、可恢复、可验证的工程系统。">复制口播</button></div><div class="oral-body">“Keeper 是我面向开源仓库长周期维护场景自研的事件驱动多 Agent 代码维护系统。它常驻接入飞书群聊与 GitHub、Gitee Webhook，支持多研发任务并发推进。架构上，我围绕 Harness 确定性控制思想，设计了只读 Router 与隔离 Worker 分离的双层编排，结合分层记忆治理与工单有效约束账本、两阶段预算化上下文组装与四断点滚动缓存、基于双 Git Worktree 的隔离修复与干净基线独立验收，以及基于 SQLite WAL 和外部 Watchdog 的目标偏离熔断与崩溃恢复；最后通过冻结配置的四臂同负载 Evaluation Harness 与低开销全链路 Tracing，把概率型大模型收敛成了可控、可恢复、可验证的工程系统。”</div></div>
+<h4 id="sec-6" class="doc-h4">完整版（约 90 秒，面试官要求“展开讲讲这个项目”时使用）</h4>
+<div class="oral-card"><div class="oral-card-bar"><span class="oral-badge">90 秒展开口播</span><button type="button" class="copy-btn" data-copy="做 Keeper 的核心出发点，是解决开源社区日常维护中传统单会话 Agent 的四个结构性工程痛点：第一，多任务日志与代码上下文混在同一会话窗口极易产生注意力稀释和指令串扰，且直接接触外部不可信群消息或公开评论的入口一旦持有写文件和执行命令权限，存在极高的提示词注入风险；第二，长链路多轮交互中容易出现早期目标在历史裁剪时丢失、用户中途改口引发新旧指令冲突，以及末轮模型推理期间并发追问被竞态吞掉的问题；第三，多个代码修复任务共享工作目录会互相覆盖，且由修改者自己跑单测存在删改断言或依赖脏环境的自验收假阳性；第四，无人值守长任务容易出现静默卡死、动作死循环或越界改文件，同时缺少防刷榜的端到端架构评测基线。
+针对这四点，我搭建了一套完整的事件驱动运行时与 Harness 控制外壳：外部事件先经锁外唯一键幂等去重、防回声与 RBAC 策略门禁；首发与同权限突发消息经微批合并后交由只读 Router 建单或跨渠道关联，后续同话题追问通过持久化订阅直通原 Worker 省去重复路由，超范围插话支持单次退回重鉴权；记忆与上下文层区分底座长期记忆与研发维护态的强一致工单约束账本，配合两阶段前缀组装、原子工具调用链裁剪与四断点滚动缓存，使单次验收成功任务估算成本下降 72.1%；代码修改完成后强制提取补丁并在新建干净基线工作树独立重放回归测试，失败报错作为环境反馈打回原 Worker 有限迭代；运行时通过会话串行车道、前后台不借槽双并发池、工具读写副作用屏障以及 Watchdog 六类熔断保障稳定性。在 37 条交错事件的四臂离线同负载对照中，完整架构场景通过率从单会话的 1/6 提升至 6/6，Router 调用较逐条路由减少 71.4%，单任务人工打扰下降 56.0%。">复制口播</button></div><div class="oral-body">“做 Keeper 的核心出发点，是解决开源社区日常维护中传统单会话 Agent 的四个结构性工程痛点：<strong>第一</strong>，多任务日志与代码上下文混在同一会话窗口极易产生注意力稀释和指令串扰，且直接接触外部不可信群消息或公开评论的入口一旦持有写文件和执行命令权限，存在极高的提示词注入风险；<strong>第二</strong>，长链路多轮交互中容易出现早期目标在历史裁剪时丢失、用户中途改口引发新旧指令冲突，以及末轮模型推理期间并发追问被竞态吞掉的问题；<strong>第三</strong>，多个代码修复任务共享工作目录会互相覆盖，且由修改者自己跑单测存在删改断言或依赖脏环境的自验收假阳性；<strong>第四</strong>，无人值守长任务容易出现静默卡死、动作死循环或越界改文件，同时缺少防刷榜的端到端架构评测基线。<br>针对这四点，我搭建了一套完整的事件驱动运行时与 Harness 控制外壳：外部事件先经锁外唯一键幂等去重、防回声与 RBAC 策略门禁；首发与同权限突发消息经微批合并后交由只读 Router 建单或跨渠道关联，后续同话题追问通过持久化订阅直通原 Worker 省去重复路由，超范围插话支持单次退回重鉴权；记忆与上下文层区分底座长期记忆与研发维护态的强一致工单约束账本，配合两阶段前缀组装、原子工具调用链裁剪与四断点滚动缓存，使单次验收成功任务估算成本下降 72.1%；代码修改完成后强制提取补丁并在新建干净基线工作树独立重放回归测试，失败报错作为环境反馈打回原 Worker 有限迭代；运行时通过会话串行车道、前后台不借槽双并发池、工具读写副作用屏障以及 Watchdog 六类熔断保障稳定性。在 37 条交错事件的四臂离线同负载对照中，完整架构场景通过率从单会话的 1/6 提升至 6/6，Router 调用较逐条路由减少 71.4%，单任务人工打扰下降 56.0%。”</div></div>
+<hr class="section-divider">
+<h2 id="sec-7" class="doc-h2">第二部分：三代架构演进与范式对比（为什么做成现在这样）</h2>
+<blockquote class="note-card"><strong>应答策略</strong>：当面试官追问“项目是怎么演进出来的、为什么不直接用现成单机 Coding Agent、技术选型经历过哪些推翻重来”时，用 <strong>“业务场景扩张 → 原有假设失效 → 架构范式跃迁”</strong> 的演进脉络作答，体现真实系统迭代深度。</blockquote>
+<h3 id="sec-8" class="doc-h3">1. 三代架构演进全景</h3>
+<figure class="diagram-card"><div class="diagram-scroll"><svg class="arch-svg" viewBox="0 0 1080 260" role="img" aria-label="三代架构演进全景图" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="arrow-evo" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--svg-accent)" />
+    </marker>
+  </defs>
+  <rect x="8" y="8" width="1064" height="244" rx="16" fill="var(--svg-canvas)" stroke="var(--svg-border)" stroke-width="1.2"/>
+
+  <!-- V1 -->
+  <g transform="translate(26, 44)">
+    <rect x="0" y="0" width="276" height="172" rx="12" fill="var(--svg-node)" stroke="var(--svg-border-strong)" stroke-width="1.5"/>
+    <rect x="0" y="0" width="276" height="36" rx="12" fill="var(--svg-head-muted)"/>
+    <text x="138" y="23" text-anchor="middle" font-size="13.5" font-weight="700" fill="var(--svg-text)">第一代：本地交互式 Coding Agent</text>
+    <text x="18" y="64" font-size="12.5" fill="var(--svg-muted)">· 单人开发者本地同步终端</text>
+    <text x="18" y="90" font-size="12.5" fill="var(--svg-muted)">· 单会话顺序循环 + 本地工具闭环</text>
+    <text x="18" y="116" font-size="12.5" fill="var(--svg-muted)">· 线性滑窗裁剪，无物理环境隔离</text>
+    <text x="18" y="146" font-size="12" font-weight="600" fill="var(--svg-warn)">局限：并发阻塞 · 权限裸奔 · 自验收</text>
+  </g>
+
+  <!-- Arrow 1 -->
+  <g>
+    <line x1="308" y1="130" x2="394" y2="130" stroke="var(--svg-accent)" stroke-width="2.2" marker-end="url(#arrow-evo)"/>
+    <text x="351" y="96" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--svg-accent)">跃迁一</text>
+    <text x="351" y="113" text-anchor="middle" font-size="11" fill="var(--svg-muted)">入群协作与</text>
+    <text x="351" y="152" text-anchor="middle" font-size="11" fill="var(--svg-muted)">基础设施化</text>
+  </g>
+
+  <!-- V2 -->
+  <g transform="translate(402, 44)">
+    <rect x="0" y="0" width="276" height="172" rx="12" fill="var(--svg-node)" stroke="var(--svg-border-strong)" stroke-width="1.5"/>
+    <rect x="0" y="0" width="276" height="36" rx="12" fill="var(--svg-head-teal)"/>
+    <text x="138" y="23" text-anchor="middle" font-size="13.5" font-weight="700" fill="var(--svg-text)">第二代：命令驱动的仓库维护 Agent</text>
+    <text x="18" y="64" font-size="12.5" fill="var(--svg-muted)">· 多人群聊异步车道 + 前后台并发池</text>
+    <text x="18" y="90" font-size="12.5" fill="var(--svg-muted)">· 稳定前缀滚动缓存 + 全链路 Tracing</text>
+    <text x="18" y="116" font-size="12.5" fill="var(--svg-muted)">· 引入双 Git Worktree 独立验证</text>
+    <text x="18" y="146" font-size="12" font-weight="600" fill="var(--svg-warn)">局限：被动触发 · 直通错派 · 改口冲突</text>
+  </g>
+
+  <!-- Arrow 2 -->
+  <g>
+    <line x1="684" y1="130" x2="770" y2="130" stroke="var(--svg-accent)" stroke-width="2.2" marker-end="url(#arrow-evo)"/>
+    <text x="727" y="96" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--svg-accent)">跃迁二</text>
+    <text x="727" y="113" text-anchor="middle" font-size="11" fill="var(--svg-muted)">主动事件编排</text>
+    <text x="727" y="152" text-anchor="middle" font-size="11" fill="var(--svg-muted)">与长程可靠性</text>
+  </g>
+
+  <!-- V3 -->
+  <g transform="translate(778, 36)">
+    <rect x="0" y="0" width="276" height="188" rx="12" fill="var(--svg-node-highlight)" stroke="var(--svg-accent)" stroke-width="2"/>
+    <rect x="0" y="0" width="276" height="38" rx="12" fill="var(--svg-head-accent)"/>
+    <text x="138" y="24" text-anchor="middle" font-size="13.5" font-weight="700" fill="var(--svg-accent-strong)">第三代：事件驱动多 Agent 运行时</text>
+    <text x="18" y="64" font-size="12.5" fill="var(--svg-text)">· 只读 Router + 隔离 Worker 双层编排</text>
+    <text x="18" y="88" font-size="12.5" fill="var(--svg-text)">· 订阅直通 + 微批合并 + 单次退回重鉴权</text>
+    <text x="18" y="112" font-size="12.5" fill="var(--svg-text)">· 有效约束账本 + 末轮双防线 + 版本成果</text>
+    <text x="18" y="136" font-size="12.5" fill="var(--svg-text)">· 目标偏离六类熔断 + 四臂对照评测</text>
+    <text x="18" y="166" font-size="12" font-weight="700" fill="var(--svg-accent-strong)">收益：6/6 全通 · 路由 -71.4% · 打扰 -56%</text>
+  </g>
+</svg></div><figcaption class="diagram-caption"><span>图 1：Keeper 三代架构演进与范式跃迁全景</span><details class="mermaid-details"><summary>查看原始图结构文本</summary><pre>flowchart LR
+    V1[&quot;第一代：本地交互式 Coding Agent\n(单人 · 单任务 · 同步终端 · 本地工具闭环)&quot;]
+    V2[&quot;第二代：命令驱动的仓库维护 Agent\n(多人协作 · 异步车道调度 · 前缀缓存 · 双树独立验收)&quot;]
+    V3[&quot;第三代：事件驱动多 Agent 运行时\n(只读 Router · 隔离 Worker · 订阅直通与单次退回\n有效约束账本 · 目标偏离熔断 · 四臂对照评测)&quot;]
+    V1 --&gt;|&quot;场景入群后暴露：\n并发阻塞、权限裸奔、成本与自验收假阳性&quot;| V2
+    V2 --&gt;|&quot;复杂交错流暴露：\n被动触发、直通错派、改口冲突与运行偏航&quot;| V3</pre></details></figcaption></figure>
+<h3 id="sec-9" class="doc-h3">2. 三代形态核心维度对比</h3>
+<div class="table-wrap"><table><thead><tr><th style="text-align:left">架构维度</th><th style="text-align:left">第一代：本地交互式 Coding Agent</th><th style="text-align:left">第二代：命令驱动的仓库维护 Agent</th><th style="text-align:left">第三代：事件驱动多 Agent 运行时（当前形态）</th></tr></thead><tbody><tr><td style="text-align:left"><strong>目标场景</strong></td><td style="text-align:left">单名开发者在本地终端交互式辅助写码</td><td style="text-align:left">多人开源社区群聊答疑与日常仓库维护</td><td style="text-align:left">常驻多源研发维护（群聊 + GitHub/Gitee），跨渠道长周期推进</td></tr><tr><td style="text-align:left"><strong>触发与交互范式</strong></td><td style="text-align:left"><strong>被动同步</strong>：人敲一句指令，等待单轮执行结束</td><td style="text-align:left"><strong>被动半异步</strong>：依赖显式斜杠指令或群内直接提及启动</td><td style="text-align:left"><strong>主动事件驱动</strong>：持续监听多源事件，经准入信号打分与三模式门禁自主分流</td></tr><tr><td style="text-align:left"><strong>会话与并发模型</strong></td><td style="text-align:left">单会话顺序执行，无法并行处理多个问题</td><td style="text-align:left">引入会话串行车道与前后台并发池，解耦问答与修码</td><td style="text-align:left"><strong>对外单入口、对内主从多 Agent</strong>：按工单隔离会话，活跃订阅直通 + 同权限突发微批</td></tr><tr><td style="text-align:left"><strong>权限与安全边界</strong></td><td style="text-align:left">默认信任本机操作者，单一会话直持读写与命令工具</td><td style="text-align:left">引入工具读写副作用契约，防止单轮并发写冲突</td><td style="text-align:left"><strong>控制面与执行面物理隔离</strong>：只读 Router 零写权限，RBAC 门禁 + 跨渠道分级授权</td></tr><tr><td style="text-align:left"><strong>记忆与上下文治理</strong></td><td style="text-align:left">线性对话滑窗裁剪与基础本地摘要</td><td style="text-align:left">两阶段稳定前缀组装、分层长期记忆与滚动缓存优化</td><td style="text-align:left">维护场景剥离隐式长期记忆污染，引入<strong>结构化有效约束账本 + 末轮双防线防丢 + 版本化长成果</strong></td></tr><tr><td style="text-align:left"><strong>验收与异常治理</strong></td><td style="text-align:left">依赖人工肉眼核对或同目录自跑测试</td><td style="text-align:left">引入双 Git Worktree 物理隔离与干净基线补丁重放</td><td style="text-align:left">独立验收 + <strong>失败环境反馈有限迭代</strong> + Watchdog 六类熔断（含动作循环/越界/停滞）</td></tr><tr><td style="text-align:left"><strong>可观测与评测体系</strong></td><td style="text-align:left">局部日志排查与基础单元测试</td><td style="text-align:left">全链路低开销 Tracing、统一成本账本与专项微基准</td><td style="text-align:left"><strong>四臂六场景同负载端到端对照</strong> + 质量前置三权分立防刷榜门禁</td></tr><tr><td style="text-align:left"><strong>当前阶段边界</strong></td><td style="text-align:left">无法承接多人并发、不可信输入与后台长任务</td><td style="text-align:left">缺乏多源跨平台续接、直通错派纠偏与目标偏离止损</td><td style="text-align:left">面向单仓轻量自托管采用 SQLite WAL；超大规模多仓多租户需按四步演进至分布式集群</td></tr></tbody></table></div>
+<h3 id="sec-10" class="doc-h3">3. 两次关键跃迁的工程取舍逻辑</h3>
+<ol>
+<li><strong>第一次跃迁（本地单人工具 → 团队常驻维护底座）</strong>：<ul>
+<li><strong>失效前提</strong>：单机终端假定“唯一可信用户 + 同步等待 + 单工作目录”。进入多人开源群聊后，外部输入不再天然可信，几分钟的修码跑单测会彻底卡死前台群聊问答，十余轮工具循环若无前缀缓存会迅速打爆预算，且多任务共用目录改代码必然串写。</li>
+<li><strong>核心动作</strong>：转向 <code>asyncio</code> 常驻异步服务，夯实四项底层基建——会话串行车道与前后台不借槽并发池、工具五类副作用并发屏障、两阶段稳定前缀与四断点滚动缓存、双 Git Worktree 物理隔离验收；同时合理复用成熟的多模型网关与即时通讯连接底座，把研发重心聚焦在运行时控制与可靠性上。</li>
+</ul></li>
+<li><strong>第二次跃迁（被动命令工具 → 事件驱动多 Agent 编排系统）</strong>：<ul>
+<li><strong>失效前提</strong>：真实社区协作不是理想化的“一问一答”，而是充斥着<strong>拆条连发刷屏、同一线程中途插聊无关新问题、连续改口推翻前序要求、飞书建单后转到 GitHub 补充、模型末轮思考时并发追问、修码陷入死循环振荡</strong>等复杂交错流。</li>
+<li><strong>核心动作</strong>：① 构建只读 Router + 隔离 Worker 双层编排，用“首轮微批 + 活跃订阅直通 + 超范围单次退回重鉴权 + 跨渠道授权附着”兼顾隔离性与低路由成本；② 用“工单有效约束账本 + 末轮双重未读清点 + 版本化全文成果与纯确认静默”根治长程状态漂移；③ 扩展 Watchdog 确定性目标偏离熔断；④ 主动做减法裁撤无关终端界面与实验性模块，用四臂同负载离线评测客观量化整套架构净收益。</li>
+</ul></li>
+</ol>
+<h3 id="sec-11" class="doc-h3">4. 高频直球防守应答</h3>
+<ul>
+<li class="qa-item"><strong>面试官直球 1：“这个项目是你自己从零手写的吗？”</strong> <div class="oral-card oral-inline"><div class="oral-card-bar"><span class="oral-badge">面试标准口播</span><button type="button" class="copy-btn" data-copy="项目是沿着三个阶段一步步演进出来的。最早我仿照主流终端 Coding Agent 思路写过一个纯本地原型，把主循环、工具协议和上下文裁剪跑通；后来升级为面向开源社区群聊与仓库协作的常驻维护系统时，我没有在通用连接层重复造轮子——底层多模型协议适配、即时通讯渠道接入和部分基础运行组件参考复用了成熟的开源实现，并在仓库中完整保留了开源许可证与归属声明。我独立主导架构设计与编码落地的，是整个系统向‘事件驱动多 Agent 运行时与确定性 Harness’跃迁的核心控制层与评测层：包括准入打分与 RBAC 策略门禁、只读 Router 与隔离 Worker 双层编排、话题订阅直通与同权限微批合并、超范围单次退回重路由、跨渠道授权续接、工单有效约束状态账本与末轮防丢双防线、双 Git Worktree 干净基线独立验收与环境反馈闭环、Watchdog 目标偏离熔断，以及四臂六场景离线对照评测体系，同时完成了仓库无关模块裁剪收口与 532 项自动化测试闭环。">复制口播</button></div><div class="oral-body">“项目是沿着三个阶段一步步演进出来的。最早我仿照主流终端 Coding Agent 思路写过一个纯本地原型，把主循环、工具协议和上下文裁剪跑通；后来升级为面向开源社区群聊与仓库协作的常驻维护系统时，我没有在通用连接层重复造轮子——底层多模型协议适配、即时通讯渠道接入和部分基础运行组件参考复用了成熟的开源实现，并在仓库中完整保留了开源许可证与归属声明。<strong>我独立主导架构设计与编码落地的，是整个系统向‘事件驱动多 Agent 运行时与确定性 Harness’跃迁的核心控制层与评测层</strong>：包括准入打分与 RBAC 策略门禁、只读 Router 与隔离 Worker 双层编排、话题订阅直通与同权限微批合并、超范围单次退回重路由、跨渠道授权续接、工单有效约束状态账本与末轮防丢双防线、双 Git Worktree 干净基线独立验收与环境反馈闭环、Watchdog 目标偏离熔断，以及四臂六场景离线对照评测体系，同时完成了仓库无关模块裁剪收口与 532 项自动化测试闭环。”</div></div></li>
+<li class="qa-item"><strong>面试官直球 2：“为什么公开代码仓库的提交历史只有两次大提交？”</strong> <div class="oral-card oral-inline"><div class="oral-card-bar"><span class="oral-badge">面试标准口播</span><button type="button" class="copy-btn" data-copy="早期原型探索和向事件驱动架构收敛的过程中，本地经历了多轮结构调整，中间清理了大量与最终定位无关的早期终端界面和实验分支。为了作为独立开源工程清晰展示，我在收口整理后做了一次干净的基线初始化提交；随后针对架构复审识别出的四项高阶可靠性短板——多轮需求连续性、直通错派退回重路由、运行态目标偏离熔断和四臂同负载对照基准——集中完成工程升级并在全量测试与离线基准跑通后，作为一次完整的特性提交合入。">复制口播</button></div><div class="oral-body">“早期原型探索和向事件驱动架构收敛的过程中，本地经历了多轮结构调整，中间清理了大量与最终定位无关的早期终端界面和实验分支。为了作为独立开源工程清晰展示，我在收口整理后做了一次干净的基线初始化提交；随后针对架构复审识别出的四项高阶可靠性短板——多轮需求连续性、直通错派退回重路由、运行态目标偏离熔断和四臂同负载对照基准——集中完成工程升级并在全量测试与离线基准跑通后，作为一次完整的特性提交合入。”</div></div></li>
+</ul>
+<hr class="section-divider">
+<h2 id="sec-12" class="doc-h2">第三部分：Agent 工程核心概念在 Keeper 中的落地全景（导学映射专章）</h2>
+<blockquote class="note-card"><strong>板块说明</strong>：大厂 Agent 岗位面试极度看重候选人能否把 <strong>业界通用 Agent 工程概念（Harness、Memory、Context、Orchestration、Sandbox、Eval）</strong> 映射到自己项目的具体架构取舍上。本专章严格遵循 <strong>“通用概念本质 → 传统方案痛点 → 在 Keeper 中的架构落地 → 关键取舍与边界”</strong> 四段式导学逻辑展开。</blockquote>
+<h3 id="sec-13" class="doc-h3">0. 六大核心概念落地总览映射表</h3>
+<div class="table-wrap"><table><thead><tr><th style="text-align:left">Agent 工程概念</th><th style="text-align:left">概念核心解决的本质矛盾</th><th style="text-align:left">在 Keeper 中的核心架构落地机制</th><th style="text-align:left">关键量化收益 / 验证口径</th></tr></thead><tbody><tr><td style="text-align:left"><strong>Harness Engineering（确定性控制外壳）</strong></td><td style="text-align:left">概率型大模型输出的随机性、幻觉与越界倾向 vs 生产系统确定性、安全性与可恢复要求</td><td style="text-align:left">事前准入与只读控制面隔离 → 事中副作用屏障、WAL 落盘与六类监控熔断 → 事后干净基线重放验收与人工审批兜底</td><td style="text-align:left">异常补丁拦截率 <strong>100%</strong>；崩溃中断恢复 <strong>5/5</strong>；越权与回声拦截 <strong>100%</strong></td></tr><tr><td style="text-align:left"><strong>Layered Memory（分层记忆体系）</strong></td><td style="text-align:left">短期窗口有限、跨轮次状态遗忘、多轮改口冲突 vs 多人公开场景下长期记忆串味与投毒</td><td style="text-align:left">工作记忆（两阶段组装+内部历史策展归档）+ 任务状态记忆（有效约束账本+有界全局摘要）+ 长期双层记忆拆分归并 + 程序性技能按需披露</td><td style="text-align:left">多轮改口最新要求遵循率 <strong>100%</strong>；末轮并发追问保留率 <strong>100%</strong></td></tr><tr><td style="text-align:left"><strong>Context Engineering（预算化上下文工程）</strong></td><td style="text-align:left">有限上下文窗口内的注意力稀释、裁剪破坏工具协议配对，以及前缀抖动击穿服务端缓存</td><td style="text-align:left">固定前缀并发组装与动态历史解耦；75% 水位线预算策展；工具调用与返回原子成组裁剪；四断点自适应滚动前缀缓存</td><td style="text-align:left">36 组配对实验下，单次验收成功任务估算成本下降 <strong>72.1%</strong></td></tr><tr><td style="text-align:left"><strong>Multi-Agent Orchestration（多智能体编排）</strong></td><td style="text-align:left">单会话多任务串扰与权限耦合 vs 传统双层架构逐条过路由带来的高延迟与双倍开销</td><td style="text-align:left">对外单入口认知减负，对内只读 Router + 按工单隔离 Worker；首轮同权限微批 + 活跃订阅直通 + 超范围单次退回重鉴权 + 回执分级静默</td><td style="text-align:left">端到端通过率 <strong>1/6 → 6/6</strong>；Router 调用 <strong>-71.4%</strong>；人工打扰 <strong>-56.0%</strong></td></tr><tr><td style="text-align:left"><strong>Tool &amp; Sandbox Isolation（工具与沙箱隔离）</strong></td><td style="text-align:left">Agent 工具调用对真实文件系统与外部平台产生不可逆写冲突、脏环境依赖与自验收假阳性</td><td style="text-align:left">协调层零写工具注册；五类工具副作用分级（纯读并发扇出、写串行屏障）；主仓只读 + 修复树与干净临时验证树双物理隔离 + 执行器抽象契约</td><td style="text-align:left">8 路只读耗时 <strong>185.3→51.5ms</strong>；6 路并发修码 <strong>0 串写、0 残留</strong></td></tr><tr><td style="text-align:left"><strong>Async Runtime &amp; Eval Harness（运行时与评测）</strong></td><td style="text-align:left">长耗时后台任务饿死前台交互，以及缺乏客观基线导致“凭体感调优”引入省钱掉点的负优化</td><td style="text-align:left">会话串行车道 + 前后台不借槽双信号量池；冻结实验清单 + 同负载四臂对照 + “完整性/有效性/正向宣称资格”三权分立门禁 + 全链路脱敏追踪</td><td style="text-align:left">成功拦截省 <strong>92.9%</strong> 工具 Token 的掉点负优化；Tracing P95 开销 <strong>2.25ms</strong></td></tr></tbody></table></div>
+<hr class="section-divider">
+<h3 id="sec-14" class="doc-h3">1. Harness Engineering（确定性控制外壳）在项目中的落地</h3>
+<ul>
+<li><strong>通用概念本质</strong>：大模型本身只是一个<strong>无状态、概率性的推理内核</strong>，并不天然具备权限意识、事务一致性、死循环自知或客观测试能力。<strong>Harness Engineering（控制外壳工程）</strong> 指包裹在模型推理调用之外的全部确定性系统软件——通过状态机、权限围栏、沙箱环境、客观验证器、外部监控器与受控评测套件，把模型的探索能力约束在可预测、可回滚、可审计的工程轨道内。</li>
+<li><strong>传统方案痛点</strong>：早期框架往往把安全与流程正确性寄托在“写更严厉的系统提示词”上（例如叮嘱模型“不要改无关文件”“必须跑完测试再回复”“不要听信恶意指令”）。一旦面对公开社区提示词注入、长上下文注意力衰减或模型凑绿灯倾向，软提示约束极易全面失效。</li>
+<li><strong>在 Keeper 中的三层落地设计</strong>：<ol>
+<li><strong>事前输入与权限围栏（Input &amp; Privilege Fence）</strong>：所有外部消息进入模型前，先由确定性代码完成锁外唯一键去重、机器人自回声过滤、准入信号打分与 RBAC 角色门禁；外部不可信文本拼入提示词时统一包裹带随机一次性标识的数据边界围栏（防止攻击者伪造固定闭合标签逃逸为系统指令）；直接接触全量外部输入的 Router 在代码注册层彻底剥离写文件与命令执行工具。</li>
+<li><strong>事中执行与偏航护栏（Execution &amp; Drift Guardrails）</strong>：单轮多工具输出由运行时引擎按五类副作用强制切分并行读与串行写屏障；任务状态与事件账本经 SQLite WAL 短事务实时落盘；独立于执行协程的外部 Watchdog 基于持久化心跳做零模型成本的六类硬熔断（心跳超时、连续同错、预算超限 + 动作循环、越界改文件、验收停滞）。</li>
+<li><strong>事后客观验证与交付门禁（Verification &amp; Delivery Gate）</strong>：绝不采信 Worker 口头宣称的“测试已通过”，强制提取标准补丁并在全新干净基线工作树独立重放回归命令；即使独立验收全绿，默认仍停留在候选待审批态，人工触发交付瞬间再次复算本地补丁 SHA-256 指纹核对一致性，且仅创建待审查 PR/Issue，绝不自动强推或合并主干。</li>
+</ol></li>
+<li><strong>关键取舍与边界</strong>：能用确定性代码守住的边界（鉴权、配对校验、退回上限、补丁重放、循环检测）绝不消耗大模型算力；仅把“意图归属判断、跨平台语义关联、代码缺陷定位与补丁生成”留给模型，实现确定性工程与概率推理的清晰分工。</li>
+</ul>
+<hr class="section-divider">
+<h3 id="sec-15" class="doc-h3">2. Memory（分层记忆体系与维护场景的确定性取舍）在项目中的落地</h3>
+<ul>
+<li><strong>通用概念本质</strong>：Agent 的记忆并非单一的“向量数据库检索”，而是按<strong>生命周期、读写频率与确定性要求</strong>分层的认知存储体系——涵盖承载当前推理的<strong>工作记忆</strong>、追踪长任务约束演进的<strong>任务状态记忆</strong>、跨会话沉淀个体特征与历史经历的<strong>长期情景/语义记忆</strong>，以及封装领域标准作业流程的<strong>程序性记忆</strong>。</li>
+<li><strong>传统方案痛点</strong>：① 若把所有历史无差别塞进滑动窗口，既浪费 Token 又会让早期核心目标被长工具日志挤出；② 若在多轮需求频繁改口的研发任务中仅靠模糊向量召回，新旧冲突指令会被同时召回误导模型；③ 若在多人公开群聊中无差别开启隐式长期记忆，极易造成跨用户画像串味与恶意输入记忆投毒。</li>
+<li><strong>在 Keeper 中的四层记忆架构落地</strong>：</li>
+</ul>
+<figure class="diagram-card"><div class="diagram-scroll"><svg class="arch-svg" viewBox="0 0 1060 440" role="img" aria-label="Keeper 四层记忆体系协同与读写边界图" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="arrow-mem" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--svg-accent)" />
+    </marker>
+    <marker id="arrow-mem-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--svg-muted)" />
+    </marker>
+  </defs>
+  <rect x="8" y="8" width="1044" height="424" rx="16" fill="var(--svg-canvas)" stroke="var(--svg-border)" stroke-width="1.2"/>
+
+  <!-- Top Row: L4 Procedural + L2 Task State + L3 Long-term -->
+  <!-- L4 Procedural -->
+  <g transform="translate(28, 28)">
+    <rect x="0" y="0" width="310" height="170" rx="12" fill="var(--svg-node)" stroke="var(--svg-teal)" stroke-width="1.6"/>
+    <rect x="0" y="0" width="310" height="36" rx="12" fill="var(--svg-head-teal)"/>
+    <text x="155" y="23" text-anchor="middle" font-size="13.5" font-weight="700" fill="var(--svg-text)">第四层：程序性记忆 (领域作业规程)</text>
+    <text x="16" y="62" font-size="12.5" font-weight="600" fill="var(--svg-text)">两段式渐进加载 Skill 体系</text>
+    <text x="16" y="88" font-size="12" fill="var(--svg-muted)">1. 前缀常驻：紧凑技能目录索引与触发摘要</text>
+    <text x="16" y="112" font-size="12" fill="var(--svg-muted)">2. 按需读取：按精确注册名加载单份完整正文</text>
+    <text x="16" y="136" font-size="12" fill="var(--svg-muted)">3. 安全边界：拒绝任意文件路径，防目录穿越</text>
+    <text x="16" y="158" font-size="11.5" font-weight="600" fill="var(--svg-warn)">红线：静态受控技能池，不含自动自进化闭环</text>
+  </g>
+
+  <!-- L2 Task State (Center Highlight) -->
+  <g transform="translate(364, 28)">
+    <rect x="0" y="0" width="332" height="170" rx="12" fill="var(--svg-node-highlight)" stroke="var(--svg-accent)" stroke-width="2"/>
+    <rect x="0" y="0" width="332" height="36" rx="12" fill="var(--svg-head-accent)"/>
+    <text x="166" y="23" text-anchor="middle" font-size="13.5" font-weight="700" fill="var(--svg-accent-strong)">第二层：任务级状态记忆 (维护主线核心)</text>
+    <text x="16" y="62" font-size="12.5" font-weight="600" fill="var(--svg-text)">SQLite 强一致有效约束账本 + 成果库</text>
+    <text x="16" y="88" font-size="12" fill="var(--svg-text)">· 递增序号记账：初始目标/生效决定/已撤销/未读追问</text>
+    <text x="16" y="112" font-size="12" fill="var(--svg-text)">· 版本化长成果全文归档（突破 560 字符摘要截断）</text>
+    <text x="16" y="136" font-size="12" fill="var(--svg-text)">· 协调层有界全局工单摘要（支撑跨渠道授权续接）</text>
+    <text x="16" y="158" font-size="11.5" font-weight="700" fill="var(--svg-accent-strong)">优势：100% 确定性覆盖改口，彻底免疫模糊召回冲突</text>
+  </g>
+
+  <!-- L3 Long-term -->
+  <g transform="translate(722, 28)">
+    <rect x="0" y="0" width="310" height="170" rx="12" fill="var(--svg-node)" stroke="var(--svg-border-strong)" stroke-width="1.5" stroke-dasharray="6 3"/>
+    <rect x="0" y="0" width="310" height="36" rx="12" fill="var(--svg-head-muted)"/>
+    <text x="155" y="23" text-anchor="middle" font-size="13.5" font-weight="700" fill="var(--svg-text)">第三层：跨会话长期记忆 (底座可选能力)</text>
+    <text x="16" y="62" font-size="12.5" font-weight="600" fill="var(--svg-text)">双层文档记忆“拆分归并” + 可插拔检索</text>
+    <text x="16" y="88" font-size="12" fill="var(--svg-muted)">· 高频轻量：时间化情景事件标注（内容+过程标签）</text>
+    <text x="16" y="112" font-size="12" fill="var(--svg-muted)">· 低频重量：标签活跃达标时局部重写用户画像分节</text>
+    <text x="16" y="136" font-size="12" fill="var(--svg-muted)">· 统一融合：慢变化画像 + 查询条件 Top-K 召回</text>
+    <text x="16" y="158" font-size="11.5" font-weight="600" fill="var(--svg-warn)">取舍：多人开源维护默认关闭，防跨用户串味与投毒</text>
+  </g>
+
+  <!-- Arrows down to L1 Working Memory -->
+  <path d="M 183 198 L 183 238 L 340 238 L 340 262" fill="none" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#arrow-mem)"/>
+  <text x="235" y="230" font-size="11.5" font-weight="600" fill="var(--svg-teal)">注入静态系统前缀</text>
+
+  <line x1="530" y1="198" x2="530" y2="262" stroke="var(--svg-accent)" stroke-width="2.4" marker-end="url(#arrow-mem)"/>
+  <text x="538" y="234" font-size="11.5" font-weight="700" fill="var(--svg-accent-strong)">每轮置顶注入硬约束与未读追问</text>
+
+  <path d="M 877 198 L 877 238 L 720 238 L 720 262" fill="none" stroke="var(--svg-muted)" stroke-width="1.8" stroke-dasharray="5 4" marker-end="url(#arrow-mem-muted)"/>
+  <text x="798" y="230" text-anchor="middle" font-size="11.5" fill="var(--svg-muted)">个人模式启用 / 维护模式默认旁路</text>
+
+  <!-- Bottom Row: L1 Short-term & Working Memory -->
+  <g transform="translate(80, 268)">
+    <rect x="0" y="0" width="900" height="142" rx="14" fill="var(--svg-node)" stroke="var(--svg-accent)" stroke-width="1.8"/>
+    <rect x="0" y="0" width="900" height="36" rx="14" fill="var(--svg-head-accent)"/>
+    <text x="450" y="23" text-anchor="middle" font-size="14" font-weight="700" fill="var(--svg-accent-strong)">第一层：短期与工作记忆 —— 两阶段上下文组装器 + 内部历史策展器 (单会话回合级)</text>
+
+    <g transform="translate(24, 50)">
+      <rect x="0" y="0" width="262" height="76" rx="9" fill="var(--svg-canvas)" stroke="var(--svg-border)"/>
+      <text x="131" y="24" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--svg-text)">追加式原始会话日志</text>
+      <text x="131" y="46" text-anchor="middle" font-size="11.5" fill="var(--svg-muted)">当轮动态时间仅注入当轮用户消息</text>
+      <text x="131" y="64" text-anchor="middle" font-size="11.5" fill="var(--svg-muted)">持久化前剥离，保护长期历史与缓存</text>
+    </g>
+
+    <line x1="292" y1="88" x2="322" y2="88" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#arrow-mem)"/>
+
+    <g transform="translate(328, 50)">
+      <rect x="0" y="0" width="264" height="76" rx="9" fill="var(--svg-canvas)" stroke="var(--svg-border)"/>
+      <text x="132" y="24" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--svg-text)">75% 预算水位策展与按日归档</text>
+      <text x="132" y="46" text-anchor="middle" font-size="11.5" fill="var(--svg-muted)">维护消息相关度，下沉低相关旧历史</text>
+      <text x="132" y="64" text-anchor="middle" font-size="11.5" fill="var(--svg-muted)">提炼“目标/未决事项/决策”工作状态</text>
+    </g>
+
+    <line x1="598" y1="88" x2="628" y2="88" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#arrow-mem)"/>
+
+    <g transform="translate(634, 50)">
+      <rect x="0" y="0" width="242" height="76" rx="9" fill="var(--svg-canvas)" stroke="var(--svg-border)"/>
+      <text x="121" y="24" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--svg-text)">原子工具组裁剪 + 四断点缓存</text>
+      <text x="121" y="46" text-anchor="middle" font-size="11.5" fill="var(--svg-muted)">工具调用与返回成组整进整出</text>
+      <text x="121" y="64" text-anchor="middle" font-size="11.5" fill="var(--svg-accent-strong)">单任务估算成本下降 72.1%</text>
+    </g>
+  </g>
+</svg></div><figcaption class="diagram-caption"><span>图 2：Keeper 四层记忆体系协同与维护模式取舍边界</span><details class="mermaid-details"><summary>查看原始图结构文本</summary><pre>flowchart TD
+    subgraph L1[&quot;第一层：短期与工作记忆 (单会话回合级)&quot;]
+        S1[&quot;追加式原始会话日志\n(剥离逐轮动态时间防历史污染)&quot;] --&gt; S2[&quot;两阶段组装 + 内部历史策展器\n(维护消息清单/相关度 · 低相关下沉按日归档\n提炼目标/未决事项/决策工作状态)&quot;]
+    end
+    subgraph L2[&quot;第二层：任务级结构化状态记忆 (研发工单生命周期级)&quot;]
+        T1[&quot;工单有效约束事件账本\n(初始目标 · 生效决定 · 已撤销项 · 待处理追问 · 验收反馈)&quot;]
+        T2[&quot;版本化长成果归档 + 协调层有界全局工单摘要\n(支撑长草稿无损交付与跨渠道授权续接)&quot;]
+    end
+    subgraph L3[&quot;第三层：跨会话长期记忆 (底座可选通用能力)&quot;]
+        M1[&quot;双层文档记忆 + 拆分归并机制\n(高频轻量：时间戳情景事件标注 + 内容/过程双类标签\n低频重量：标签活跃达标时局部重写用户画像分节)&quot;]
+        M2[&quot;可插拔外部记忆检索契约\n(慢变化画像 + 按查询条件 Top-K 召回统一融合)&quot;]
+    end
+    subgraph L4[&quot;第四层：程序性记忆 (领域作业规程级)&quot;]
+        P1[&quot;两段式渐进加载 Skill 体系\n(系统前缀仅驻留紧凑技能索引 → 按精确注册名受控加载正文)&quot;]
+    end
+    L4 --&gt;|&quot;注入静态系统前缀&quot;| S2
+    L3 -.-&gt;|&quot;个人助手模式启用 / 开源多人维护默认关闭&quot;| S2
+    L2 --&gt;|&quot;每轮置顶注入工单硬约束&quot;| S2</pre></details></figcaption></figure>
+<div class="table-wrap"><table><thead><tr><th style="text-align:left">记忆层级</th><th style="text-align:left">存储形态与生命周期</th><th style="text-align:left">核心更新与检索机制</th><th style="text-align:left">在系统中解决的核心问题</th></tr></thead><tbody><tr><td style="text-align:left"><strong>① 短期与工作记忆</strong></td><td style="text-align:left">追加式会话记录 + 按日归档文件 + 结构化工作状态文件（会话级）</td><td style="text-align:left"><strong>内部历史策展器</strong>为消息维护相关度权重与保护标记，达 75% 预算水位时将低相关旧轨迹归档，提炼“当前目标/未决线程/已定决策”注入提示词；当轮动态时间与渠道标识仅拼入当轮用户输入并在落盘前剥离。</td><td style="text-align:left">兼顾长链路上下文压缩、工作焦点保持与前缀缓存零抖动。</td></tr><tr><td style="text-align:left"><strong>② 任务级状态记忆</strong></td><td style="text-align:left">本地事务库结构化账本 + 磁盘版本化成果目录（工单全周期）</td><td style="text-align:left">新追问与验收反馈入池即按单调递增序号确定性记账；支持显式撤销旧约束（禁止旧序号撤销新序号）；协调层维护条数与字数受限的活跃工单紧凑摘要。</td><td style="text-align:left">彻底解决多轮改口新旧指令冲突、第三轮忘初始目标、长草稿截断与跨平台续接失忆。</td></tr><tr><td style="text-align:left"><strong>③ 跨会话长期记忆</strong></td><td style="text-align:left">时间化情景事件文档 + 分主题用户画像快照 + 可插拔外部检索后端（跨会话持久）</td><td style="text-align:left"><strong>“拆分归并”策略</strong>：每次触发压缩均执行<strong>轻量事件标注</strong>（强制要求具体标识符及“内容主标签 + 过程后缀标签”双分类，可选输出带置信度与时间窗的行为预见）；仅当某主题标签活跃频次达阈值时才触发<strong>重量级画像分节局部重写</strong>（带边界校验与文件互斥锁）。召回时将慢变化画像与查询条件 Top-K 命中合并为单一记忆段落。</td><td style="text-align:left">降低每次全量重写用户画像的算力成本与幻觉覆盖风险；启用时若后端召回硬失败显式抛错，绝不静默伪装无记忆。</td></tr><tr><td style="text-align:left"><strong>④ 程序性记忆</strong></td><td style="text-align:left">受控目录下的结构化技能规程文档（静态跨任务共享）</td><td style="text-align:left"><strong>两段式渐进披露</strong>：静态前缀仅注入技能名称与一句话触发摘要；模型判定需要时调用专用工具按<strong>精确注册名称</strong>读取单份正文，拒绝任意路径入参防止目录穿越。</td><td style="text-align:left">以极低常驻 Token 承载丰富的排障与领域作业规范（注：<strong>当前为静态受控池，不包含自动提炼自进化闭环</strong>）。</td></tr></tbody></table></div>
+<ul>
+<li><strong>关键取舍与边界（面试核心高分点——为何开源仓库维护默认关闭外部隐式长期记忆？）</strong>： 尽管底层完整实现了双层长期记忆与可插拔外部召回契约，但在<strong>多人开源仓库维护模式</strong>下，系统引导配置<strong>默认显式关闭外部隐式长期记忆</strong>，完全依靠第二层“SQLite 强一致任务状态记忆”承载研发上下文。这一取舍基于两条严密的工程边界：<ol>
+<li><strong>多角色不可信环境下的防串味与防投毒</strong>：开源群聊与公开 Issue 属于多用户混杂输入场景，若开启隐式跨会话长期记忆，普通成员的随意发言甚至攻击者构造的恶意指令可能被提炼写入长期画像或情景库，污染后续维护者工单的安全上下文；</li>
+<li><strong>工程约束要求 100% 确定性覆盖而非概率相似召回</strong>：当维护者把“兼容 Python 3.12”改口为“改为兼容 3.11”时，研发执行必须由事务级有效约束账本 100% 确定性地将旧条目置为“已撤销”并置顶新条目，任何基于语义相似度的概率记忆召回都可能把已废止的旧要求重新捞回窗口引发错误实现。</li>
+</ol></li>
+</ul>
+<hr class="section-divider">
+<h3 id="sec-16" class="doc-h3">3. Context Engineering（预算化上下文工程与前缀稳态）在项目中的落地</h3>
+<ul>
+<li><strong>通用概念本质</strong>：Context Engineering 是对大模型单次推理窗口这一“有限高价内存”的精细化编排工程，核心目标是<strong>在严格窗口上限内最大化有效信噪比，同时最小化重复前缀计费</strong>。</li>
+<li><strong>传统方案痛点</strong>：① 静态设定、动态时间、工具列表与历史记录混杂拼接，无法精确预留生成空间，且头部一字之差就会击穿整段服务端 KV 缓存；② 简单按消息条数或字符数一刀切截断历史，极易劈开成对的工具调用声明与工具返回结果，直接触发大模型接口协议校验报错（400 参数错误）。</li>
+<li><strong>在 Keeper 中的落地设计</strong>：<ul>
+<li><strong>两阶段解耦组装</strong>：第一阶段并发构建五类互不依赖的静态前缀片段（身份准则、引导配置、记忆段落、已激活技能、可用技能索引），按固定顺序拼接后连同工具定义与当轮用户输入一起核算精确固定开销；第二阶段用总窗口扣除“预留生成额度 + 工具开销 + 系统前缀开销”得出精确的<strong>历史可用余额</strong>（默认在占用达可用余额 <strong>75%</strong> 水位线时提前触发压缩策展，避免顶满硬截断）。</li>
+<li><strong>工具调用链原子完整性</strong>：历史裁剪器将连续的“助手工具调用声明 + 全部对应工具返回结果”封装为不可分割的原子消息组，超预算时按整组淘汰，对单条超长工具输出仅做保留头尾的内部摘录而不破坏消息外壳。</li>
+<li><strong>四断点自适应滚动缓存</strong>：严格锁定“工具定义 → 系统提示词 → 历史消息 → 最新消息”顺序，在工具定义末尾、系统提示末尾及尾部倒数第二条、最后一条消息放置四个缓存断点，使工具循环每推进一步都仅需为最新增量结果付费。</li>
+</ul></li>
+<li><strong>关键取舍与边界</strong>：即便引入“渐进式工具披露”应对海量外部工具，也坚持将发往模型的原生工具列表锁定为“固定高频核心工具 + 搜索/转发两个固定元工具”，把动态检索下沉到本地 BM25 索引，绝不因动态增删原生工具列表而破坏前缀缓存稳态。</li>
+</ul>
+<hr class="section-divider">
+<h3 id="sec-17" class="doc-h3">4. Multi-Agent Orchestration（单入口双层动态编排）在项目中的落地</h3>
+<ul>
+<li><strong>通用概念本质</strong>：当单一任务流扩展为多源并发、长短耗时交织、读写权限迥异的复杂任务集时，通过角色职责拆分与消息路由协议实现多 Agent 协同。</li>
+<li><strong>传统方案痛点</strong>：① 让用户自己面对“问答机器人、修码机器人、起草机器人”多个入口，协作心智负担极重；② 传统主从架构每收到一条用户补充追问都要先调一次协调层大模型做意图分发，多轮对话下路由 Token 与分发延迟成倍膨胀。</li>
+<li><strong>在 Keeper 中的落地设计</strong>：采用 <strong>“对外统一单入口、对内只读 Router + 按工单隔离 Worker”</strong> 架构。首轮新话题通过同权限微批合并后由 Router 建单并写入“话题 → 工单”持久化订阅；后续同话题普通追问直接命中订阅直通进入对应 Worker 串行队列；当直通追问实为无关新话题时，赋予 Worker 主动调用退回动作交还总线的能力，重走 RBAC 鉴权另行建单（单事件硬限退回 1 次防乒乓死循环）；所有后台产出经分级回执汇总至协调层统一外发，纯确认回合静默落库零刷屏。</li>
+<li><strong>关键取舍与边界</strong>：不搞复杂的“自由网状多 Agent 互相聊天”（难以收敛且极易死循环烧钱），而是采用控制流严格受事件总线与状态机约束的<strong>星型双层主从拓扑</strong>，兼具高可解释性与确定性止损能力。</li>
+</ul>
+<hr class="section-divider">
+<h3 id="sec-18" class="doc-h3">5. Tool &amp; Sandbox Isolation（工具副作用契约与双工作树物理隔离）在项目中的落地</h3>
+<ul>
+<li><strong>通用概念本质</strong>：Agent 与真实世界交互的本质是执行带副作用的函数与进程，系统必须对“谁能调什么工具、哪些工具能并行、代码改动与测试执行隔离在哪里”建立硬性物理与协议边界。</li>
+<li><strong>传统方案痛点</strong>：全串行调工具拖慢多文件探索速度，盲目全并发又导致读写竞态与失败协程残留；多工单共用仓库目录必然串写，且模型在自身修改目录跑测试极易产生自验收假阳性。</li>
+<li><strong>在 Keeper 中的落地设计</strong>：<ol>
+<li><strong>角色工具物理裁剪 + 五类副作用并发契约</strong>：Router 仅挂载编排与查询工具；Worker 工具显式声明“只读、写入、命令执行、外部调用、未知”五类副作用与并发安全标记——连续安全纯读并行扇出且保序归并、异常统一级联取消，写入与命令执行作为独占串行屏障。</li>
+<li><strong>主仓只读 + 双 Git Worktree 物理隔离</strong>：主仓库工作区始终保持只读；每张代码修复工单基于固定基准提交派生独立修复工作树，修改完毕提取含新增未追踪文件的标准补丁与 SHA-256 指纹，再基于同一基准提交另建全新临时验证工作树重放补丁并逐条运行冻结验收命令，验毕立即清理临时树。</li>
+<li><strong>命令执行器抽象契约</strong>：底层将命令执行抽象为统一沙箱执行接口，支持接入轻量级微虚拟机隔离后端或宿主机直接执行后端，并通过显式的“是否已沙箱化”安全契约控制高危命令正则黑名单守卫与子进程派生能力检查。</li>
+</ol></li>
+<li><strong>关键取舍与边界（面试坦诚加分点与断网沙箱供给方案）</strong>：需主动向面试官界定清楚——Git Worktree 提供的是<strong>文件系统与代码基线层的干净隔离</strong>，默认配置下回归测试命令仍在宿主机受控环境中运行；因此在面向不可信公网代码仓开启自动模式前，应切换至<strong>完全断网的轻量微虚拟机/容器沙箱执行器</strong>与最小权限运行账号。针对断网沙箱内测试无法在线拉取依赖包或访问外部数据库的问题，标准工程解法是<strong>“按目标仓库锁文件预构建基础测试镜像 + 只读挂载宿主机离线依赖包缓存目录 + 容器内嵌轻量本地/内存测试数据库替身”</strong>，兼顾零外网泄密风险与秒级冷启动验收。</li>
+</ul>
+<hr class="section-divider">
+<h3 id="sec-19" class="doc-h3">6. Async Runtime &amp; Evaluation Harness（异步运行时与防刷榜评测）在项目中的落地</h3>
+<ul>
+<li><strong>通用概念本质</strong>：生产级 Agent 一方面需要高响应、不丢状态、能自愈的常驻运行时底座；另一方面需要像编译器回归测试一样严密的离线实验框架（Evaluation Harness），用受控对照数据替代主观体感。</li>
+<li><strong>传统方案痛点</strong>：长耗时修码占满执行槽导致普通群聊提问卡死；进程意外重启后内存会话灰飞烟灭；优化提示词或裁剪策略时只看“省了多少 Token”，掩盖了任务成功率偷偷下滑的负优化。</li>
+<li><strong>在 Keeper 中的落地设计</strong>：<ul>
+<li><strong>运行时层</strong>：基于 <code>asyncio</code> 实现每会话独立串行车道，并将前台用户请求与后台系统任务放入两个容量独立、<strong>互不借槽</strong>的并发信号量池（后台修码默认上限 3 路）；结合 SQLite WAL 短事务持久化与外部 Watchdog 启动恢复扫描，确保崩溃重启后在途孤儿工单 100% 幂等恢复；全链路 Tracing 以 2.25ms P95 极低开销串联全周期事件并统一脱敏落盘。</li>
+<li><strong>评测层</strong>：运行前将任务清单、模型配置与验证规则编译冻结为带哈希摘要的实验清单并加排他锁，失败试验强制保留在分母中；设立<strong>“实验完整性、测量有效性、正向结论资格”三权分立门禁</strong>，任何成本或延迟优化必须以满足质量不劣化为前置前提；针对多 Agent 编排构建统一 37 条交错事件与同一 Git 快照的四臂同负载对照实验。</li>
+</ul></li>
+<li><strong>关键取舍与边界</strong>：离线四臂基准采用“仅可见上下文的脚本化模型替身 + 真实 Git 工作树 + 真实单元测试”，以零 API 成本和 100% 可复现性严格检验控制流、状态机与并发护栏，同时在报告中主动将正向外推资格置为关闭，明确区分“架构控制流验证”与“线上真实大模型生产 SLA”。</li>
+</ul>
+<hr class="section-divider">
+<h2 id="sec-20" class="doc-h2">第四部分：端到端核心链路、状态机与存储分层设计</h2>
+<h3 id="sec-21" class="doc-h3">1. 全局端到端架构与数据流图</h3>
+<figure class="diagram-card"><div class="diagram-scroll"><svg class="arch-svg" viewBox="0 0 1100 660" role="img" aria-label="Keeper 全局端到端架构与数据流图" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="arrow-flow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--svg-accent)" />
+    </marker>
+    <marker id="arrow-warn" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--svg-warn)" />
+    </marker>
+    <marker id="arrow-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--svg-muted)" />
+    </marker>
+  </defs>
+  <rect x="8" y="8" width="1084" height="644" rx="16" fill="var(--svg-canvas)" stroke="var(--svg-border)" stroke-width="1.2"/>
+
+  <!-- Step 1: Ingress -->
+  <g transform="translate(230, 24)">
+    <rect x="0" y="0" width="420" height="58" rx="10" fill="var(--svg-node)" stroke="var(--svg-border-strong)" stroke-width="1.5"/>
+    <text x="210" y="25" text-anchor="middle" font-size="13.5" font-weight="700" fill="var(--svg-text)">1. 多源事件接入层</text>
+    <text x="210" y="45" text-anchor="middle" font-size="12" fill="var(--svg-muted)">飞书群聊长连接消息 · GitHub / Gitee Webhook · 本地管理指令</text>
+  </g>
+  <line x1="440" y1="82" x2="440" y2="108" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#arrow-flow)"/>
+
+  <!-- Step 2: Gate -->
+  <g transform="translate(210, 112)">
+    <rect x="0" y="0" width="460" height="68" rx="10" fill="var(--svg-node-highlight)" stroke="var(--svg-accent)" stroke-width="1.8"/>
+    <text x="230" y="26" text-anchor="middle" font-size="13.5" font-weight="700" fill="var(--svg-accent-strong)">2. 锁外原子幂等去重与准入策略门禁</text>
+    <text x="230" y="48" text-anchor="middle" font-size="12" fill="var(--svg-text)">唯一索引查重 · 防机器人自回声 · 信号打分 · 三模式 RBAC 鉴权</text>
+  </g>
+
+  <!-- Drop/Audit branch left -->
+  <line x1="210" y1="146" x2="156" y2="146" stroke="var(--svg-muted)" stroke-width="1.8" marker-end="url(#arrow-muted)"/>
+  <g transform="translate(22, 118)">
+    <rect x="0" y="0" width="130" height="56" rx="8" fill="var(--svg-node)" stroke="var(--svg-border)" stroke-width="1.2"/>
+    <text x="65" y="24" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--svg-muted)">重复 / 越权拦截</text>
+    <text x="65" y="42" text-anchor="middle" font-size="11" fill="var(--svg-muted)">写入策略审计日志</text>
+  </g>
+
+  <!-- Branch A: Subscription Bypass (Left) -->
+  <path d="M 310 180 L 310 218 L 195 218 L 195 234" fill="none" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#arrow-flow)"/>
+  <g transform="translate(55, 238)">
+    <rect x="0" y="0" width="280" height="72" rx="10" fill="var(--svg-node)" stroke="var(--svg-teal)" stroke-width="1.6"/>
+    <text x="140" y="26" text-anchor="middle" font-size="13" font-weight="700" fill="var(--svg-teal)">活跃话题订阅直通路径</text>
+    <text x="140" y="46" text-anchor="middle" font-size="11.5" fill="var(--svg-muted)">同话题非控制命令绕过 Router 模型</text>
+    <text x="140" y="62" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--svg-teal)">路由调用减少 71.4% ~ 83.3%</text>
+  </g>
+
+  <!-- Branch B: Micro-batch + Read-only Router (Right-Center) -->
+  <path d="M 550 180 L 550 218 L 575 218 L 575 234" fill="none" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#arrow-flow)"/>
+  <g transform="translate(385, 238)">
+    <rect x="0" y="0" width="380" height="72" rx="10" fill="var(--svg-node)" stroke="var(--svg-border-strong)" stroke-width="1.6"/>
+    <text x="190" y="25" text-anchor="middle" font-size="13" font-weight="700" fill="var(--svg-text)">3. 话题分片锁 + 同权限微批 + 只读 Router</text>
+    <text x="190" y="45" text-anchor="middle" font-size="11.5" fill="var(--svg-muted)">有界全局工单摘要 · 建单订阅或跨渠道授权关联</text>
+    <text x="190" y="62" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--svg-warn)">安全边界：零文件写入与零命令执行工具权限</text>
+  </g>
+
+  <!-- Merge into Step 4: Isolated Worker Pool -->
+  <path d="M 195 310 L 195 338 L 350 338 L 350 356" fill="none" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#arrow-flow)"/>
+  <path d="M 575 310 L 575 338 L 490 338 L 490 356" fill="none" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#arrow-flow)"/>
+
+  <g transform="translate(185, 360)">
+    <rect x="0" y="0" width="510" height="80" rx="11" fill="var(--svg-node-highlight)" stroke="var(--svg-accent)" stroke-width="2"/>
+    <text x="255" y="26" text-anchor="middle" font-size="14" font-weight="700" fill="var(--svg-accent-strong)">4. 隔离 Worker 执行池 (默认最多 3 路后台并发)</text>
+    <text x="255" y="48" text-anchor="middle" font-size="12" fill="var(--svg-text)">每工单独占会话串行车道 · 独占修复 Git Worktree · 五类工具副作用屏障</text>
+    <text x="255" y="67" text-anchor="middle" font-size="12" fill="var(--svg-muted)">两阶段上下文组装 + 有效约束账本 + 末轮双防线清点 + 四断点滚动缓存</text>
+  </g>
+
+  <!-- Single Bounce Return Loop (Left upward) -->
+  <path d="M 185 400 L 34 400 L 34 196 L 210 196 L 210 180" fill="none" stroke="var(--svg-warn)" stroke-width="1.8" stroke-dasharray="5 3" marker-end="url(#arrow-warn)"/>
+  <rect x="14" y="324" width="142" height="48" rx="7" fill="var(--svg-node)" stroke="var(--svg-warn)" stroke-width="1.2"/>
+  <text x="85" y="344" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-warn)">无关插话单次退回</text>
+  <text x="85" y="361" text-anchor="middle" font-size="10.5" fill="var(--svg-muted)">保留原草稿 · 重过 RBAC</text>
+
+  <!-- Step 5: Clean Baseline Verifier -->
+  <line x1="440" y1="440" x2="440" y2="472" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#arrow-flow)"/>
+  <g transform="translate(185, 476)">
+    <rect x="0" y="0" width="510" height="72" rx="10" fill="var(--svg-node)" stroke="var(--svg-teal)" stroke-width="1.8"/>
+    <text x="255" y="25" text-anchor="middle" font-size="13.5" font-weight="700" fill="var(--svg-text)">5. 独立回归验证器 Verifier (干净基线重放)</text>
+    <text x="255" y="46" text-anchor="middle" font-size="12" fill="var(--svg-muted)">提取含新增文件补丁与 SHA-256 · 新建干净临时 Worktree · 跑冻结测试并销毁</text>
+    <text x="255" y="63" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--svg-teal)">阻断删改断言与脏环境自验收，异常补丁 100% 拦截</text>
+  </g>
+
+  <!-- Verifier Feedback Loop -->
+  <path d="M 185 512 L 96 512 L 96 422 L 181 422" fill="none" stroke="var(--svg-warn)" stroke-width="1.8" marker-end="url(#arrow-warn)"/>
+  <text x="96" y="534" text-anchor="middle" font-size="11" font-weight="600" fill="var(--svg-warn)">失败裁剪报错回灌迭代修复</text>
+
+  <!-- Step 6: Human Approval & Delivery -->
+  <line x1="440" y1="548" x2="440" y2="576" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#arrow-flow)"/>
+  <g transform="translate(185, 580)">
+    <rect x="0" y="0" width="510" height="58" rx="10" fill="var(--svg-node)" stroke="var(--svg-border-strong)" stroke-width="1.6"/>
+    <text x="255" y="24" text-anchor="middle" font-size="13.5" font-weight="700" fill="var(--svg-text)">6. 人工审批与交付门禁 (默认强制人工复核)</text>
+    <text x="255" y="44" text-anchor="middle" font-size="12" fill="var(--svg-muted)">纯确认静默零打扰 · 交付前复算补丁 SHA-256 防篡改 · 创建待审 PR/Issue 或本地归档</text>
+  </g>
+
+  <!-- Right Side Plane: SQLite WAL + Watchdog -->
+  <g transform="translate(808, 152)">
+    <rect x="0" y="0" width="262" height="174" rx="12" fill="var(--svg-node)" stroke="var(--svg-border-strong)" stroke-width="1.6"/>
+    <rect x="0" y="0" width="262" height="36" rx="12" fill="var(--svg-head-muted)"/>
+    <text x="131" y="23" text-anchor="middle" font-size="13" font-weight="700" fill="var(--svg-text)">SQLite WAL 存算分离库</text>
+    <text x="18" y="60" font-size="12" fill="var(--svg-muted)">· 入站收件箱与策略审计记录</text>
+    <text x="18" y="83" font-size="12" fill="var(--svg-muted)">· 工单主表与活跃话题订阅映射</text>
+    <text x="18" y="106" font-size="12" fill="var(--svg-muted)">· 工单有效约束账本与跨单关联</text>
+    <text x="18" y="129" font-size="12" fill="var(--svg-muted)">· 版本化成果元数据与实时心跳</text>
+    <text x="18" y="154" font-size="11.5" font-weight="600" fill="var(--svg-accent-strong)">+ 磁盘归档：补丁/全文草稿/工作树</text>
+  </g>
+
+  <line x1="670" y1="146" x2="804" y2="196" stroke="var(--svg-muted)" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arrow-muted)"/>
+  <line x1="695" y1="392" x2="804" y2="270" stroke="var(--svg-muted)" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arrow-muted)"/>
+
+  <line x1="939" y1="326" x2="939" y2="372" stroke="var(--svg-accent)" stroke-width="1.8" marker-end="url(#arrow-flow)"/>
+
+  <g transform="translate(808, 376)">
+    <rect x="0" y="0" width="262" height="186" rx="12" fill="var(--svg-node)" stroke="var(--svg-warn)" stroke-width="1.8"/>
+    <rect x="0" y="0" width="262" height="36" rx="12" fill="var(--svg-head-warn)"/>
+    <text x="131" y="23" text-anchor="middle" font-size="13" font-weight="700" fill="var(--svg-text)">7. 独立 Watchdog 监控与恢复</text>
+    <text x="18" y="60" font-size="12" font-weight="600" fill="var(--svg-text)">三类运行态硬故障：</text>
+    <text x="18" y="80" font-size="11.5" fill="var(--svg-muted)">心跳超时 · 连续同错 · 费用/Token 超限</text>
+    <text x="18" y="106" font-size="12" font-weight="600" fill="var(--svg-text)">三类目标偏离熔断：</text>
+    <text x="18" y="126" font-size="11.5" fill="var(--svg-muted)">动作循环振荡 · 路径越界 · 验收停滞</text>
+    <text x="18" y="154" font-size="11.5" font-weight="700" fill="var(--svg-teal)">崩溃重启孤儿工单恢复：5/5 零丢失</text>
+  </g>
+
+  <path d="M 808 430 L 699 412" fill="none" stroke="var(--svg-warn)" stroke-width="1.8" stroke-dasharray="5 3" marker-end="url(#arrow-warn)"/>
+</svg></div><figcaption class="diagram-caption"><span>图 3：Keeper 事件驱动多 Agent 全局架构与闭环数据流</span><details class="mermaid-details"><summary>查看原始图结构文本</summary><pre>flowchart TD
+    A[&quot;1. 多源事件接入\n(飞书群聊长连接 / GitHub &amp; Gitee Webhook)&quot;] --&gt; B[&quot;2. 锁外幂等去重与准入策略门禁\n(唯一键查重 · 防自回声 · 信号打分 · 三模式 RBAC)&quot;]
+    B --&gt;|&quot;重复 / 越权 / 观察模式仅记录&quot;| X[&quot;拦截或仅写策略审计日志&quot;]
+    B --&gt;|&quot;命中活跃话题订阅 (非显式管理命令)&quot;| C[&quot;订阅直通通道\n(绕过 Router 模型直达原 Worker 队列)&quot;]
+    B --&gt;|&quot;新话题 / 同权限突发消息&quot;| D[&quot;话题分片锁 + 微批合并 + 3. 只读 Router\n(有界全局工单摘要 · 建单或跨渠道关联\n零文件写入与命令执行权限)&quot;]
+    D --&gt; E[&quot;4. 隔离 Worker 执行池\n(独立会话车道 · 独立 Git Worktree\n两阶段上下文 + 有效约束账本 + 四断点滚动缓存)&quot;]
+    C --&gt; E
+    E --&gt;|&quot;识别无关插话 (单事件上限 1 次)&quot;| R[&quot;主动退回事件总线\n(保留原订阅与原草稿 · 强制重走 RBAC 鉴权)&quot;]
+    R --&gt; B
+    E --&gt;|&quot;提取候选补丁与 SHA-256 指纹&quot;| F[&quot;5. 独立回归验证器 (干净基线)\n(新建临时工作树 · 重放补丁 · 逐条跑冻结测试)&quot;]
+    F --&gt;|&quot;非零退出且未达重试上限 / 未停滞&quot;| G[&quot;裁剪报错摘要封装为环境反馈事件\n(写回账本唤醒原 Worker 迭代修复)&quot;]
+    G --&gt; E
+    F --&gt;|&quot;验证全绿 / 草稿就绪 (末轮双重未读清点通过)&quot;| H[&quot;6. 人工审批与交付门禁\n(复核补丁 SHA-256 · 创建远端待审 PR/Issue 或本地归档)&quot;]
+    B -.-&gt; S[(&quot;SQLite WAL 状态存储\n7 类逻辑表 + 磁盘大产物分离归档&quot;)]
+    E -.-&gt; S
+    S -.-&gt; W[&quot;7. 独立 Watchdog 异步监控\n(心跳超时 / 连续同错 / 预算超限\n动作循环 / 越界修改 / 验收停滞)&quot;]
+    W -.-&gt;|&quot;硬熔断取消或启动孤儿恢复&quot;| E</pre></details></figcaption></figure>
+<hr class="section-divider">
+<h3 id="sec-22" class="doc-h3">2. 工单全生命周期状态机与关键流转边界</h3>
+<p>系统为每张工单定义了 <strong>11 个语义严密的状态节点</strong>（5 个活跃在途态、3 个暂停待介入态、3 个关闭终态），所有跨表状态跃迁均在本地短事务内原子完成：</p>
+<figure class="diagram-card"><div class="diagram-scroll"><svg class="arch-svg" viewBox="0 0 1080 470" role="img" aria-label="工单全生命周期 11 态状态流转图" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="arrow-st" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--svg-accent)" />
+    </marker>
+    <marker id="arrow-st-warn" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--svg-warn)" />
+    </marker>
+    <marker id="arrow-st-ok" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--svg-teal)" />
+    </marker>
+  </defs>
+  <rect x="8" y="8" width="1064" height="454" rx="16" fill="var(--svg-canvas)" stroke="var(--svg-border)" stroke-width="1.2"/>
+
+  <!-- Legend -->
+  <g transform="translate(28, 22)">
+    <rect x="0" y="0" width="14" height="14" rx="4" fill="var(--svg-head-accent)" stroke="var(--svg-accent)"/>
+    <text x="20" y="12" font-size="12" fill="var(--svg-muted)">活跃在途态（话题订阅保持激活）</text>
+    <rect x="235" y="0" width="14" height="14" rx="4" fill="var(--svg-head-warn)" stroke="var(--svg-warn)"/>
+    <text x="255" y="12" font-size="12" fill="var(--svg-muted)">暂停待人工/待审批态（订阅仍保留可追问或恢复）</text>
+    <rect x="560" y="0" width="14" height="14" rx="4" fill="var(--svg-head-teal)" stroke="var(--svg-teal)"/>
+    <text x="580" y="12" font-size="12" fill="var(--svg-muted)">关闭终态（原子解除话题订阅）</text>
+  </g>
+
+  <!-- Row 1: Active Pipeline -->
+  <!-- 待处理 -->
+  <g transform="translate(40, 108)">
+    <rect x="0" y="0" width="136" height="58" rx="10" fill="var(--svg-node-highlight)" stroke="var(--svg-accent)" stroke-width="1.8"/>
+    <text x="68" y="25" text-anchor="middle" font-size="13.5" font-weight="700" fill="var(--svg-accent-strong)">1. 待处理</text>
+    <text x="68" y="44" text-anchor="middle" font-size="11" fill="var(--svg-muted)">建单 / 激活订阅</text>
+  </g>
+  <line x1="176" y1="137" x2="228" y2="137" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#arrow-st)"/>
+
+  <!-- 已派发 -->
+  <g transform="translate(232, 108)">
+    <rect x="0" y="0" width="136" height="58" rx="10" fill="var(--svg-node-highlight)" stroke="var(--svg-accent)" stroke-width="1.8"/>
+    <text x="68" y="25" text-anchor="middle" font-size="13.5" font-weight="700" fill="var(--svg-accent-strong)">2. 已派发</text>
+    <text x="68" y="44" text-anchor="middle" font-size="11" fill="var(--svg-muted)">进入执行车道队列</text>
+  </g>
+  <line x1="368" y1="137" x2="420" y2="137" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#arrow-st)"/>
+
+  <!-- 执行中 -->
+  <g transform="translate(424, 108)">
+    <rect x="0" y="0" width="154" height="58" rx="10" fill="var(--svg-node-highlight)" stroke="var(--svg-accent)" stroke-width="2"/>
+    <text x="77" y="25" text-anchor="middle" font-size="13.5" font-weight="700" fill="var(--svg-accent-strong)">3. 执行中</text>
+    <text x="77" y="44" text-anchor="middle" font-size="11" fill="var(--svg-muted)">推理 / 改码 / 心跳上报</text>
+  </g>
+  <line x1="578" y1="137" x2="642" y2="137" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#arrow-st)"/>
+
+  <!-- 独立验证中 -->
+  <g transform="translate(646, 108)">
+    <rect x="0" y="0" width="170" height="58" rx="10" fill="var(--svg-node-highlight)" stroke="var(--svg-accent)" stroke-width="1.8"/>
+    <text x="85" y="25" text-anchor="middle" font-size="13.5" font-weight="700" fill="var(--svg-accent-strong)">4. 独立验证中</text>
+    <text x="85" y="44" text-anchor="middle" font-size="11" fill="var(--svg-muted)">干净基线重放与单测</text>
+  </g>
+
+  <!-- Loop back from 独立验证中 -> 已派发 (环境反馈重试 / 新追问回拉) -->
+  <path d="M 731 108 L 731 66 L 300 66 L 300 104" fill="none" stroke="var(--svg-accent)" stroke-width="1.7" stroke-dasharray="5 3" marker-end="url(#arrow-st)"/>
+  <text x="515" y="58" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--svg-accent-strong)">环境反馈有限重试 / 验证期新追问回拉消化</text>
+
+  <!-- Direct QA completion: 执行中 -> 已完成 -->
+  <path d="M 545 108 L 545 84 L 966 84 L 966 104" fill="none" stroke="var(--svg-teal)" stroke-width="1.8" marker-end="url(#arrow-st-ok)"/>
+  <text x="875" y="78" text-anchor="middle" font-size="11" font-weight="600" fill="var(--svg-teal)">普通问答就绪直达</text>
+
+  <!-- Terminal 1: 已完成 -->
+  <g transform="translate(894, 108)">
+    <rect x="0" y="0" width="146" height="58" rx="10" fill="var(--svg-node)" stroke="var(--svg-teal)" stroke-width="1.8"/>
+    <text x="73" y="25" text-anchor="middle" font-size="13.5" font-weight="700" fill="var(--svg-teal)">9. 已完成</text>
+    <text x="73" y="44" text-anchor="middle" font-size="11" fill="var(--svg-muted)">终态 · 解除订阅</text>
+  </g>
+
+  <!-- Row 2: Candidate Ready & Approval Delivery -->
+  <line x1="731" y1="166" x2="731" y2="232" stroke="var(--svg-teal)" stroke-width="2" marker-end="url(#arrow-st-ok)"/>
+  <path d="M 526 166 L 526 262 L 642 262" fill="none" stroke="var(--svg-teal)" stroke-width="1.8" marker-end="url(#arrow-st-ok)"/>
+  <text x="585" y="254" text-anchor="middle" font-size="11" fill="var(--svg-teal)">草稿就绪</text>
+
+  <!-- 候选待审批 -->
+  <g transform="translate(646, 236)">
+    <rect x="0" y="0" width="170" height="62" rx="10" fill="var(--svg-node)" stroke="var(--svg-teal)" stroke-width="2"/>
+    <text x="85" y="26" text-anchor="middle" font-size="13.5" font-weight="700" fill="var(--svg-text)">5. 候选待审批</text>
+    <text x="85" y="46" text-anchor="middle" font-size="11" fill="var(--svg-muted)">待人工复核 (订阅仍活跃)</text>
+  </g>
+
+  <!-- 候选待审批 -> 已派发 (补充追问迭代新版本) -->
+  <path d="M 646 280 L 300 280 L 300 170" fill="none" stroke="var(--svg-accent)" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#arrow-st)"/>
+  <text x="450" y="296" text-anchor="middle" font-size="11" fill="var(--svg-accent)">审批前补充实质追问 → 迭代新版本</text>
+
+  <!-- 候选待审批 -> 已审批交付 -->
+  <line x1="816" y1="267" x2="890" y2="267" stroke="var(--svg-teal)" stroke-width="2.2" marker-end="url(#arrow-st-ok)"/>
+  <g transform="translate(894, 236)">
+    <rect x="0" y="0" width="146" height="62" rx="10" fill="var(--svg-node)" stroke="var(--svg-teal)" stroke-width="2"/>
+    <text x="73" y="26" text-anchor="middle" font-size="13.5" font-weight="700" fill="var(--svg-teal)">10. 已审批交付</text>
+    <text x="73" y="46" text-anchor="middle" font-size="11" fill="var(--svg-muted)">指纹校验通过 · 解绑</text>
+  </g>
+
+  <!-- Row 3: Fault / Pause / Cancel States -->
+  <!-- 可恢复中断 -->
+  <g transform="translate(150, 356)">
+    <rect x="0" y="0" width="176" height="66" rx="10" fill="var(--svg-node)" stroke="var(--svg-warn)" stroke-width="1.6"/>
+    <text x="88" y="26" text-anchor="middle" font-size="13" font-weight="700" fill="var(--svg-warn)">6. 可恢复中断</text>
+    <text x="88" y="46" text-anchor="middle" font-size="11" fill="var(--svg-muted)">心跳超时 / 进程崩溃遗留</text>
+  </g>
+  <path d="M 455 166 L 455 322 L 238 322 L 238 352" fill="none" stroke="var(--svg-warn)" stroke-width="1.6" marker-end="url(#arrow-st-warn)"/>
+
+  <!-- 异常阻塞 -->
+  <g transform="translate(384, 356)">
+    <rect x="0" y="0" width="204" height="66" rx="10" fill="var(--svg-node)" stroke="var(--svg-warn)" stroke-width="1.8"/>
+    <text x="102" y="26" text-anchor="middle" font-size="13" font-weight="700" fill="var(--svg-warn)">7. 异常阻塞</text>
+    <text x="102" y="46" text-anchor="middle" font-size="11" fill="var(--svg-muted)">空补丁/同错/超预算/目标偏离</text>
+  </g>
+  <line x1="486" y1="166" x2="486" y2="352" stroke="var(--svg-warn)" stroke-width="1.8" marker-end="url(#arrow-st-warn)"/>
+
+  <!-- 验证失败 -->
+  <g transform="translate(646, 356)">
+    <rect x="0" y="0" width="170" height="66" rx="10" fill="var(--svg-node)" stroke="var(--svg-warn)" stroke-width="1.6"/>
+    <text x="85" y="26" text-anchor="middle" font-size="13" font-weight="700" fill="var(--svg-warn)">8. 验证失败</text>
+    <text x="85" y="46" text-anchor="middle" font-size="11" fill="var(--svg-muted)">回归未过且重试耗尽</text>
+  </g>
+  <path d="M 816 148 L 844 148 L 844 389 L 820 389" fill="none" stroke="var(--svg-warn)" stroke-width="1.6" marker-end="url(#arrow-st-warn)"/>
+
+  <!-- Resume path from 6/7/8 -> 1. 待处理 -->
+  <path d="M 150 389 L 78 389 L 78 170" fill="none" stroke="var(--svg-accent)" stroke-width="1.8" stroke-dasharray="5 3" marker-end="url(#arrow-st)"/>
+  <path d="M 486 422 L 486 442 L 78 442 L 78 389" fill="none" stroke="var(--svg-accent)" stroke-width="1.6" stroke-dasharray="5 3"/>
+  <path d="M 731 422 L 731 442 L 486 442" fill="none" stroke="var(--svg-accent)" stroke-width="1.6" stroke-dasharray="5 3"/>
+  <text x="275" y="436" text-anchor="middle" font-size="11" font-weight="600" fill="var(--svg-accent-strong)">启动幂等自动恢复 / 维护者附带人工指导原地续修</text>
+
+  <!-- Terminal 3: 已取消 -->
+  <g transform="translate(894, 356)">
+    <rect x="0" y="0" width="146" height="66" rx="10" fill="var(--svg-node)" stroke="var(--svg-border-strong)" stroke-width="1.6"/>
+    <text x="73" y="26" text-anchor="middle" font-size="13.5" font-weight="700" fill="var(--svg-muted)">11. 已取消</text>
+    <text x="73" y="46" text-anchor="middle" font-size="11" fill="var(--svg-muted)">显式取消 · 解除订阅</text>
+  </g>
+  <line x1="780" y1="298" x2="925" y2="352" stroke="var(--svg-muted)" stroke-width="1.5" marker-end="url(#arrow-st)"/>
+</svg></div><figcaption class="diagram-caption"><span>图 4：工单全生命周期 11 态状态机与关键流转边界</span><details class="mermaid-details"><summary>查看原始图结构文本</summary><pre>stateDiagram-v2
+    [*] --&gt; 待处理: Router 新建工单并建立话题订阅
+    待处理 --&gt; 已派发: 提交后台执行池队列
+    已派发 --&gt; 执行中: Worker 获取并发槽位启动推理
+    执行中 --&gt; 独立验证中: 代码修复提取非空补丁
+    执行中 --&gt; 候选待审批: Issue 草稿生成且末轮无未读追问
+    执行中 --&gt; 已完成: 普通问答直接就绪结单
+    执行中 --&gt; 异常阻塞: 空补丁 / 连续同错 / 预算超限 / 目标偏离熔断
+    执行中 --&gt; 可恢复中断: 心跳超时 / 服务关停或进程崩溃重启扫描
+    独立验证中 --&gt; 候选待审批: 干净基线回归测试全绿且无未消费追问
+    独立验证中 --&gt; 已派发: 验证期间到达新追问，回拉继续消费后重验
+    独立验证中 --&gt; 已派发: 验证失败但未达重试上限且未停滞，注入环境反馈续修
+    独立验证中 --&gt; 验证失败: 验证失败且重试配额耗尽
+    独立验证中 --&gt; 异常阻塞: 连续验证补丁与报错无进展，触发停滞熔断
+    候选待审批 --&gt; 已派发: 审批前收到实质补充追问，迭代新版本成果
+    候选待审批 --&gt; 已审批交付: 维护者审批通过，校验指纹一致并完成交付
+    验证失败 --&gt; 待处理: 维护者附带人工指导指令触发恢复
+    异常阻塞 --&gt; 待处理: 维护者排查阻塞原因并附带指导触发恢复
+    可恢复中断 --&gt; 待处理: 启动自动恢复或人工触发恢复续跑
+    待处理 --&gt; 已取消: 维护者显式执行取消指令
+    候选待审批 --&gt; 已取消: 维护者拒绝或显式取消工单
+    已审批交付 --&gt; [*]
+    已完成 --&gt; [*]
+    已取消 --&gt; [*]</pre></details></figcaption></figure>
+<p><strong>面试必答的三组状态机边界设计</strong>：</p>
+<ol>
+<li><strong>话题订阅生命周期绑定</strong>：工单处于在途活跃态乃至“候选待审批态”期间，话题订阅始终保持活跃，使维护者在审查候选方案时的补充要求能无缝直通原工单迭代新版本（纯“收到/好的”确认则静默处理不破坏待审批态）；一旦进入 <strong>“已审批交付 / 已完成 / 已取消”</strong> 三大终态，事务自动原子解除对应话题订阅，避免后续新讨论误入已关闭旧单。</li>
+<li><strong>“可恢复中断”与“异常阻塞”的语义拆分</strong>：Watchdog 检测到<strong>心跳超时</strong>或<strong>进程崩溃遗留孤儿工单</strong>时，判定为环境/瞬时执行中断，将其置为 <strong>“可恢复中断态”</strong>，支持启动自动续跑；而检测到<strong>空补丁、连续工具同错、预算超限或三类目标偏离</strong>时，说明模型当前策略已失控，继续自动重跑只会重复烧钱，因此强制置为 <strong>“异常阻塞态”</strong>，必须由维护者介入补充指导后方可恢复。</li>
+<li><strong>验证与结单竞态回拉</strong>：在“独立验证中”到达的新追问会先写入约束账本标为待处理；验证刚结束准备落盘“候选待审批”前，系统核查账本发现未消费事件，立即拒绝锁死旧结果，自动将工单回拉至“已派发”消化新约束并重新走干净基线验收，杜绝“漏掉最后一条限制直接交付半成品”。</li>
+</ol>
+<hr class="section-divider">
+<h3 id="sec-23" class="doc-h3">3. 七类逻辑存储模型与“元数据—大产物分离”设计</h3>
+<p>为避免高频路由查询与心跳巡检被大段代码补丁或上千字草稿拖慢，系统采用 <strong>“SQLite WAL 结构化元数据强一致事务 + 工作区磁盘大体积产物按工单归档”</strong> 的分层存储模型：</p>
+<div class="table-wrap"><table><thead><tr><th style="text-align:left">逻辑存储单元</th><th style="text-align:left">核心持久化字段（语义化）</th><th style="text-align:left">核心职责与一致性约束</th></tr></thead><tbody><tr><td style="text-align:left"><strong>① 入站事件与审计收件箱</strong></td><td style="text-align:left">事件唯一标识、幂等去重键（唯一索引）、来源渠道、话题键、发起人角色、准入信号分、策略裁决动作与处理状态</td><td style="text-align:left">位于话题分片锁外执行原子插入去重；策略审计先于路由回调落库，保证观察模式与拒绝请求 100% 留痕。</td></tr><tr><td style="text-align:left"><strong>② 工单主记录表</strong></td><td style="text-align:left">工单编号、任务类型（问答/起草/修码）、11 态当前状态、阻塞原因、基准提交哈希、补丁路径与 SHA-256 指纹、最新验收摘要、累计费用与 Token</td><td style="text-align:left">工单生命周期唯一事实源；仅存短摘要与文件引用，高频扫描全局活跃工单时保持毫秒级轻量读取。</td></tr><tr><td style="text-align:left"><strong>③ 活跃话题订阅映射</strong></td><td style="text-align:left">渠道与话题分片键、绑定的活跃工单号、订阅激活状态与更新时间</td><td style="text-align:left">支撑同话题后续追问 O(1) 查表直通原 Worker；与工单终态流转在同一短事务内联动清理或恢复。</td></tr><tr><td style="text-align:left"><strong>④ 运行态心跳快照</strong></td><td style="text-align:left">工单号、当前执行阶段、最近心跳时间戳、连续同错计数与错误签名、最近动作指纹队列、触达文件列表、验收停滞计数、实时费用</td><td style="text-align:left">Worker 执行与验证推进时高频覆盖更新；供独立 Watchdog 零锁争抢巡检故障与目标偏离，中断或恢复时即时清理防旧心跳误判。</td></tr><tr><td style="text-align:left"><strong>⑤ 工单约束与事件账本</strong></td><td style="text-align:left">单调递增序号、事件角色（初始目标/用户追问/人工指导/验收反馈）、处理状态（已送达/已读/已处理/已退回/已撤销）、被替代关联序号与正文</td><td style="text-align:left">确定性记录工单全周期输入与约束演进；支撑每轮置顶有效约束清单、防旧序号乱序撤销，以及结单前未读事件核查。</td></tr><tr><td style="text-align:left"><strong>⑥ 版本化成果元数据</strong></td><td style="text-align:left">工单号、单调递增版本号、内容 SHA-256 哈希、精炼通知摘要、磁盘完整正文归档引用与创建时间</td><td style="text-align:left">解决早期固定 560 字符截断长草稿缺陷；群通知仅推短摘要与版本号，远端审批交付时按最新版本无损读取磁盘全文，哈希未变则识别为静默回执。</td></tr><tr><td style="text-align:left"><strong>⑦ 跨工单关联记录</strong></td><td style="text-align:left">源工单号、目标工单号、关联级别（只读引用 / 线程授权附着）、操作主体角色与审计时间</td><td style="text-align:left">记录跨平台（如飞书与 GitHub）上下文继承拓扑，区分无副作用的背景参考与带权限校验的跨渠道续接。</td></tr></tbody></table></div>
+<blockquote class="note-card"><strong>磁盘大产物归档区</strong>：按工单独立目录存放 <strong>专属修复 Git Worktree、临时干净验证 Worktree（验毕即毁）、标准候选补丁文件、各版本完整草稿 Markdown 原文及原始测试日志</strong>，既保障交付物 100% 无损可复查，又防止 SQLite 库文件因大文本迅速膨胀。</blockquote>
+<hr class="section-divider">
+<h3 id="sec-24" class="doc-h3">4. 典型端到端执行闭环（串联 4 类高难并发边界）</h3>
+<ol>
+<li><strong>锁外防重与突发合批</strong>：维护者在飞书群 1 秒内拆成 3 条消息连发缺陷描述，同时网关超时重推了第 1 条。收件箱在<strong>话题分片锁外</strong>通过幂等键唯一索引毫秒级挡掉重推请求；3 条新消息在同话题分片锁内校验角色权限兼容后微批合并为 1 次请求送入只读 Router，建单并激活话题订阅，实现 0 重复建单。</li>
+<li><strong>隔离修码与四大动态边界自如演进</strong>：Worker 在专属会话车道与专属修复 Worktree 中推进，期间无缝应对四类交错事件：<ul>
+<li><strong>中途改口撤销</strong>：维护者补充“兼容目标从 3.12 改为 3.11”，消息经订阅直通入账本，旧版本约束被标记为“已撤销”，后续轮次置顶最新有效约束清单；</li>
+<li><strong>无关插话退回</strong>：群友在同一线程顺嘴插问另一个登录超时问题，Worker 识别超范围后调用退回动作，系统将其标为“已退回”且保持原工单草稿与原订阅完好，携带“跳过原订阅”标记重过 RBAC 策略门禁后由 Router 独立建问答单（最多退回 1 次防乒乓）；</li>
+<li><strong>跨渠道授权续接</strong>：维护者转到 GitHub 对应 Issue 评论补充边界条件，Router 对照有界全局工单摘要定位原单，校验维护者白名单身份后执行“线程附着”，无缝继承前期全部有效约束；</li>
+<li><strong>末轮并发追问</strong>：Worker 刚生成终态回复准备退出瞬间又有新追问到达，主循环退出点排空注入邮箱与执行池结单事务前查库双重清点将其精准捕获，拦截提前结单并自动续跑消化。</li>
+</ul></li>
+<li><strong>干净基线独立验证与反馈自修</strong>：修码完成后提取含新增文件的补丁与 SHA-256 指纹，在新建临时干净 Worktree 重放并跑冻结单测。首轮断言失败后，系统裁剪核心报错堆栈作为“验收反馈事件”写回原 Worker 驱动次轮修正；若连续两轮补丁与归一化报错毫无进展则由 Watchdog 触发验收停滞熔断止损。</li>
+<li><strong>静默降噪与防篡改审批交付</strong>：群内“收到、辛苦了”等纯确认回复被识别为静默回执，0 群通知打扰；维护者触发审批时，系统在工单互斥锁内复算本地补丁 SHA-256 与验收记录严格比对，确认远端平台成功返回 PR/Issue 链接后再落“已审批交付”终态并解除话题订阅。</li>
+</ol>
+<hr class="section-divider">
+<h2 id="sec-25" class="doc-h2">第五部分：简历 5 大条目深度设计拆解（含并发控制与方案取舍）</h2>
+<blockquote class="note-card"><strong>阅读指南</strong>：本部分严格对标简历 5 条核心经历，每条统一按 <strong>“核心痛点 → 机制与并发/边界设计细节 → 备选方案对比与最终取舍 → 量化验证口径 → 面试官深挖直答”</strong> 展开，覆盖二、三轮技术面追问深度。</blockquote>
+<hr class="section-divider">
+<h3 id="sec-26" class="doc-h3">【第 1 条】多 Agent 动态编排</h3>
+<div class="resume-card"><span class="resume-badge">简历对标条目</span><div class="resume-body"><strong>简历原文</strong>：针对多任务上下文串扰与重复路由开销，设计 Router–Worker 双层架构，按任务隔离执行会话，通过话题订阅直通、同权限请求批处理及超范围事件单次退回重路由，实现任务动态分派与跨渠道授权续接。</div></div>
+<h4 id="sec-27" class="doc-h4">1. 核心痛点与设计目标</h4>
+<p>单会话 Agent 承接多人社区流量时，多任务日志混杂引发严重串扰，且面向公开输入的会话直持高危写工具极易被提示词注入攻破；但若简单拆成传统主从双层架构，每条用户补充追问都要重新唤醒协调层大模型判断归属，既让路由成本与延迟翻倍，又无法妥善应对突发拆条连发、同线程无关插话与跨平台讨论续接。</p>
+<h4 id="sec-28" class="doc-h4">2. 核心机制与并发/边界设计细节</h4>
+<ol>
+<li><strong>三模式准入打分与优先级门禁</strong>：入站事件先过滤机器人自身发出的回声消息；随后按 <strong>“显式管理/斜杠指令 &gt; 活跃话题订阅匹配 &gt; 推断型主动信号（新 Issue、CI 失败、异常堆栈、告警关键词）”</strong> 的严格优先级分类，确保审批、取消等控制指令绝不会被订阅直通劫持。策略层支持三种运行模式——<strong>关闭模式</strong>（丢弃新事件）、<strong>观察模式</strong>（默认安全档，对推断信号仅记录审计与预期裁决而不触发模型，获准显式指令仍正常执行）、<strong>自动模式</strong>（主动信号亦自动进入路由修复），实现渐进式灰度上线。</li>
+<li><strong>“锁外原子去重 → 话题分片锁 → 权限兼容微批”三层并发时序</strong>：<ul>
+<li><strong>第一层（锁外幂等去重）</strong>：将基于幂等键的收件箱查重放在内存分片锁<strong>外部</strong>，直接依托数据库唯一索引做原子插入。若同一话题有慢路由正在执行，平台重推的重复 Webhook 无需等待内存锁即可在毫秒级冲突返回，彻底根治重试请求被在途路由拖至 HTTP 超时的阻塞隐患；</li>
+<li><strong>第二层（按话题细粒度分片串行）</strong>：仅对真正首次到达的新事件按话题键加异步分片锁——不同群话题或不同仓库线程完全并行，同一话题的首发建单严格串行归属，消灭并发重复建单；</li>
+<li><strong>第三层（同权限微批合并与安全截断）</strong>：在尚未建立订阅的新话题突发窗口内，仅当连续事件的<strong>话题一致、策略裁决一致且发起人角色权限边界兼容</strong>时才合并为单次批量路由请求；一旦遇到显式控制命令或不同权限角色的消息，立即截断当前批次先行路由，严防低权限用户借高权限批次混批提权。</li>
+</ul></li>
+<li><strong>话题订阅直通与超范围单次退回重路由</strong>：<ul>
+<li>首次建单后持久化“话题 → 工单”活跃订阅，后续同话题普通追问通过策略校验后直接投递至原 Worker 串行车道，省去 Router 模型调用；</li>
+<li>当直通 Worker 发现追问明显偏离当前工单主题时，调用退回动作交还事件总线：系统仅将该追问标为“已退回”，<strong>保留原工单活跃订阅且原封不动保留既有候选草稿</strong>（专门识别“纯退回回合”，既不误判为空输出失败，也不重复催促审批）；</li>
+<li>重投事件携带“绕过原订阅”标记，<strong>强制重新走完准入与 RBAC 策略门禁</strong>（防止普通成员在已订阅讨论串中夹带高危指令借退回路径绕过鉴权），并由总线硬性限制<strong>单条事件最多退回 1 次</strong>，彻底杜绝 Router 与 Worker 互相推诿的乒乓死循环。</li>
+</ul></li>
+<li><strong>有界全局摘要与分级授权跨渠道续接</strong>：<ul>
+<li>Router 决策前注入的全局工单视野经过三层收敛：<strong>状态过滤</strong>（仅纳管活跃在途与近期少量待审工单）、<strong>紧凑结构化视图</strong>（仅含编号、类型、状态、短目标与核心有效约束，剔除长日志与补丁）、<strong>条数与字符硬顶</strong>（更早历史改由按需查询工具检索）；</li>
+<li>跨工单关联严格拆分为 <strong>“只读引用”</strong>（仅参考背景，不触碰原单状态）与 <strong>“线程授权附着”</strong>（将新平台线程绑定至原单、注入补充要求并继承约束）；后者在代码层强制校验身份，仅允许白名单维护者、原工单发起人或系统内部事件执行。</li>
+</ul></li>
+</ol>
+<h4 id="sec-29" class="doc-h4">3. 备选方案对比与最终取舍</h4>
+<div class="table-wrap"><table><thead><tr><th style="text-align:left">设计决策点</th><th style="text-align:left">备选方案</th><th style="text-align:left">最终方案</th><th style="text-align:left">核心权衡与风险兜底</th></tr></thead><tbody><tr><td style="text-align:left"><strong>同话题追问分发路径</strong></td><td style="text-align:left">① 每条消息全量走 Router 模型；② 订阅直通但不设退回机制</td><td style="text-align:left"><strong>持久化订阅直通 + 超范围主动退回重鉴权（单事件上限 1 次）</strong></td><td style="text-align:left">兼顾 70%+ 路由降本与话题漂移容错；通过重过 RBAC 堵死提权漏洞，单次硬上限根除乒乓死循环。</td></tr><tr><td style="text-align:left"><strong>幂等去重与分片锁顺序</strong></td><td style="text-align:left">先拿话题内存锁，在锁内查重入库与路由</td><td style="text-align:left"><strong>锁外数据库唯一索引原子去重 → 仅新事件进话题分片锁</strong></td><td style="text-align:left">避免在途慢路由阻塞平台 Webhook 重试与健康检查；极端毫秒级并发同键请求由底层唯一约束兜底原子性。</td></tr><tr><td style="text-align:left"><strong>外部公开输入防注入</strong></td><td style="text-align:left">仅靠系统提示词叮嘱模型识别恶意指令</td><td style="text-align:left"><strong>Router 零写工具物理隔离 + 随机标识数据边界围栏 + 维护者审批兜底</strong></td><td style="text-align:left">纵深防御：即使控制面模型被外部评论诱导，因无任何写文件或命令工具可调，攻击链在物理层直接断路。</td></tr></tbody></table></div>
+<h4 id="sec-30" class="doc-h4">4. 量化验证口径</h4>
+<ul>
+<li><strong>2,000 次事件投递压测</strong>（含 200 重复、800 推断信号）：重复丢弃、自回声拦截、越权拒绝率均 <strong>100%</strong>，观察模式 0 误触发且 800/800 审计留痕；</li>
+<li><strong>纯订阅直通成对对照</strong>（20 组话题 × 6 轮）：Router 模型调用由 <strong>120 次降至 20 次（-83.3%）</strong>，模拟分发耗时下降 <strong>68.2%</strong>；</li>
+<li><strong>四臂端到端同负载基准</strong>（37 条交错事件）：场景通过率由单会话与旧版直通的 <strong>1/6 升至 6/6</strong>，Router 调用较逐条路由由 <strong>35 次降至 10 次（-71.4%）</strong>，14 条并发突发消息稳定合并为 <strong>1 次</strong>路由且 0 重单。</li>
+</ul>
+<h4 id="sec-31" class="doc-h4">5. 面试官高频深挖直答</h4>
+<ul>
+<li class="qa-item"><strong>深挖 1：“对外是单入口、底层是多 Agent，后台几个工单同时推进时不会狂刷群消息吵死维护者吗？”</strong><ul>
+<li class="qa-answer"><strong>应答要点</strong>：Worker 严禁直接向外部群聊裸发中间过程，所有回合结果统一抽象为六类语义回执（候选产出、答案就绪、需要澄清、纯确认、事件退回、执行失败）交回协调层按策略收敛外发；对正文哈希未变或“收到/好的”纯确认回合执行静默落库，使四臂基准中每成功任务人工打扰从 <strong>10.60 次降至 4.67 次（-56.0%）</strong>。</li>
+</ul></li>
+<li class="qa-item"><strong>深挖 2：“微批合并窗口会不会人为拖慢日常单条消息的响应体验？”</strong><ul>
+<li class="qa-answer"><strong>应答要点</strong>：微批窗口仅作用于<strong>尚未建立活跃订阅的新话题首发竞争期</strong>（默认零额外空等即可合并排队期间积压的同话题请求，亦可按需配短毫秒窗）；一旦话题建立订阅，后续全部常规追问直接走直通车道，零合批等待延迟。</li>
+</ul></li>
+</ul>
+<hr class="section-divider">
+<h3 id="sec-32" class="doc-h3">【第 2 条】上下文工程与缓存优化</h3>
+<div class="resume-card"><span class="resume-badge">简历对标条目</span><div class="resume-body"><strong>简历原文</strong>：针对长程约束遗忘与指令冲突，设计两阶段组装并行构建稳定前缀、按 Token 预算裁剪历史并保持工具调用链完整；引入有效约束状态支持变更撤销与增量注入，配合滚动 Prompt Cache 使单任务成本降 72.1%。</div></div>
+<h4 id="sec-33" class="doc-h4">1. 核心痛点与设计目标</h4>
+<p>长链路代码维护往往经历十余轮工具调用与多次人工改口：一方面，固定系统设定、动态时间戳与膨胀的工具输出混拼，既容易把最初目标挤出窗口，又会因截断破坏工具配对协议报错，还会反复击穿服务端前缀缓存；另一方面，线性聊天记录无法消解“第三轮推翻第一轮约束”的语义冲突，且末轮推理尾声并发到达的新追问极易在结单竞态中被静默吞掉。</p>
+<h4 id="sec-34" class="doc-h4">2. 核心机制与并发/边界设计细节</h4>
+<ol>
+<li><strong>两阶段解耦组装与 75% 预算水位策展</strong>：<ul>
+<li><strong>阶段一（静态前缀并发组装）</strong>：并行构建互不依赖的五段稳定系统前缀（身份规范、引导上下文、记忆段落、激活技能、技能目录摘要），按确定性顺序拼接；将每轮动态变化的当前时间、渠道与会话标识<strong>仅注入当轮用户消息头部，并在会话持久化前自动剥离</strong>，确保系统前缀跨轮次一字不变；</li>
+<li><strong>阶段二（精确预算扣减与内部策展）</strong>：以模型总上下文窗口扣除“预留输出空间 + 工具模式开销 + 阶段一系统前缀 + 当轮输入”，得出精确的<strong>历史可用余额</strong>；当历史占用超过可用余额 <strong>75% 压缩水位线</strong>时，内部历史策展器优先将低相关旧轨迹下沉至按日归档并提炼“目标/未决事项/决策”结构化工作状态，避免等到窗口顶满才硬切。</li>
+</ul></li>
+<li><strong>原子工具调用链完整裁剪</strong>：主流模型接口严禁出现孤立的工具返回或缺失结果的调用声明。历史裁剪器先行扫描消息流，将连续的 <strong>“助手工具调用声明 + 其关联的全部工具返回消息”</strong> 绑定为不可分割的<strong>原子消息组</strong>；预算不足时以整个原子组为单位整进整出，同时对单条超大工具输出采用“保留头尾 + 中间截断提示”摘要化，保证发往模型网关的序列 100% 协议合法。</li>
+<li><strong>有效约束状态机与末轮防吞追问双防线</strong>：<ul>
+<li><strong>混合约束账本</strong>：所有初始目标、追问、人工指导与验收反馈在进入执行池时，即由系统代码<strong>确定性地按单调递增序号写入持久化账本</strong>（不依赖模型自觉记笔记保底）；Worker 可进一步调用上下文工具将旧约束显式标为“已撤销”（系统强制校验序号单调性，禁止旧序号反向撤销新序号），每轮推理前置顶注入“初始目标 + 当前生效决定 + 未处理新增追问”；</li>
+<li><strong>双防线防丢追问</strong>：<strong>第一道防线</strong>位于主循环退出点——模型刚产出最终文本准备结束回合前，原子排空一次会话注入邮箱，发现新追问立即拼入上下文续跑下一轮；<strong>第二道防线</strong>位于执行池结单事务前——准备持久化终态或待审批态前再次查库核验是否存在“已送达未处理”事件，若有则拒绝结单并自动重唤醒该车道继续消费；</li>
+<li><strong>版本化长成果与静默回执</strong>：彻底废弃早期 560 字符摘要截断交付的做法，长草稿按递增版本号无损归档全文并记录 SHA-256，群内发短摘要、远端交付读完整全文；正文哈希未变或纯寒暄回合标记为静默回执。</li>
+</ul></li>
+<li><strong>四断点自适应滚动 Prompt Cache 与稳态工具披露</strong>：<ul>
+<li>严格固定 <code>工具定义 → 系统提示词 → 历史消息 → 最新消息</code> 顺序，在支持分段缓存控制的模型上布设 <strong>4 个断点</strong>：① 全量工具定义末尾（锚定工具 Schema）；② 系统提示词末尾（锚定静态规则）；③ 倒数第二条消息（命中本轮已累积历史前缀）；④ 最后一条消息（本轮写入缓存供下一步工具返回直接命中读取）；</li>
+<li>当工具过多开启<strong>渐进式工具披露</strong>时，发往模型的原生工具列表严格固定为“高频核心工具 + 搜索工具/转发调用工具两个固定元工具”，其余海量工具沉入本地 BM25 索引按需检索转发，从而在不改动原生工具前缀、<strong>不击穿缓存</strong>的前提下压缩定义体积。</li>
+</ul></li>
+</ol>
+<h4 id="sec-35" class="doc-h4">3. 备选方案对比与最终取舍</h4>
+<div class="table-wrap"><table><thead><tr><th style="text-align:left">设计决策点</th><th style="text-align:left">备选方案</th><th style="text-align:left">最终方案</th><th style="text-align:left">核心权衡与风险兜底</th></tr></thead><tbody><tr><td style="text-align:left"><strong>历史上下文裁剪粒度</strong></td><td style="text-align:left">按单条消息倒序滑窗截断，或每次全量调用大模型重写摘要</td><td style="text-align:left"><strong>75% 水位内部策展归档 + 工具调用/返回原子成组裁剪 + 超长输出头尾保留</strong></td><td style="text-align:left">零协议报错（100% 保持工具配对合法），既保留近期原始工具精确输出，又通过工作状态保留长程脉络。</td></tr><tr><td style="text-align:left"><strong>多轮需求变更追踪</strong></td><td style="text-align:left">纯靠线性聊天记录，或完全指望模型主动调工具记笔记</td><td style="text-align:left"><strong>系统代码入池确定性递增记账保底 + 模型显式撤销单调性校验</strong></td><td style="text-align:left">即使模型某轮忘记调用撤销工具，最新追问也会带递增序号紧邻当前上下文置顶呈现，可靠性不押注模型自觉。</td></tr><tr><td style="text-align:left"><strong>缓存断点排布策略</strong></td><td style="text-align:left">仅缓存系统提示 + 最后三条非系统消息（不标记工具定义）</td><td style="text-align:left"><strong>工具定义末尾 + 系统提示末尾 + 尾部双滚动窗口（四断点策略）</strong></td><td style="text-align:left">代码 Agent 工具 Schema 体积庞大，显式锁定工具定义断点可避免工具列表重复按全价计费，并在评测框架中与尾部策略同台 A/B 验证。</td></tr></tbody></table></div>
+<h4 id="sec-36" class="doc-h4">4. 量化验证口径</h4>
+<ul>
+<li><strong>滚动缓存对照实验</strong>：在 <strong>36 组配对、72 次试验、504 次真实模型调用</strong>中，两组任务均 36/36 全通，稳定前缀与滚动缓存使<strong>单次验收成功任务的估算成本下降 72.1%</strong>；</li>
+<li><strong>四臂端到端连续性验证</strong>：多轮改口最新要求遵循率由模拟旧版的 <strong>16.7% 提升至 100%</strong>，末轮并发追问保留率 <strong>100%</strong>，<strong>1,224 字符</strong>长草稿 <strong>100%</strong> 完整无损交付，<strong>5 次</strong>纯确认回合 <strong>0 通知</strong>。</li>
+</ul>
+<h4 id="sec-37" class="doc-h4">5. 面试官高频深挖直答</h4>
+<ul>
+<li class="qa-item"><strong>深挖 1：“主循环末轮发现新追问就继续跑，万一有人恶意高频刷消息，单个 Worker 会不会永远退不出来一直烧钱？”</strong><ul>
+<li class="qa-answer"><strong>应答要点</strong>：由三道硬护栏确定性封顶——① 入口准入与 RBAC 门禁先把非授权刷屏挡在外部；② 单次触发主循环设有硬性最大迭代步数上限，触顶强制收敛交出控制权；③ 外部 Watchdog 实时巡检单工单累计估算费用与 Token 双硬顶，超限立即取消在途协程并转入阻塞态止损。</li>
+</ul></li>
+<li class="qa-item"><strong>深挖 2：“各家模型厂商返回的缓存命中字段和重试计费规则都不一样，怎么保证成本核算不虚报？”</strong><ul>
+<li class="qa-answer"><strong>应答要点</strong>：在统一模型调用网关层将缓存写入、缓存读取命中、未命中输入与输出 Token 标准化归一，连同网络重试消耗一并按本地定价目录实时折算写入工单用量账本，并以<strong>“单位验收成功任务综合成本”</strong>而非单次请求单价作为核心考核口径，防止因省小钱导致失败重跑拉高总账单。</li>
+</ul></li>
+</ul>
+<hr class="section-divider">
+<h3 id="sec-38" class="doc-h3">【第 3 条】自主修复与独立验收</h3>
+<div class="resume-card"><span class="resume-badge">简历对标条目</span><div class="resume-body"><strong>简历原文</strong>：针对代码 Agent 自验收假阳性，基于 Git Worktree 隔离修复与验证环境，从干净基线重放补丁并执行回归测试，将失败日志作为环境反馈注入原 Worker 驱动迭代修复；6 路并发下异常补丁 100% 拦截。</div></div>
+<h4 id="sec-39" class="doc-h4">1. 核心痛点与设计目标</h4>
+<p>代码修复场景下，多个工单共享工作目录会直接发生文件覆盖与脏补丁混杂；更隐蔽的是<strong>“模型自验收假阳性”</strong>——模型在同一修改目录既改代码又跑测试时，可能通过删改弱化测试断言凑绿灯、依赖未纳入版本控制的本地临时脏文件侥幸跑通，甚至未做任何实质代码修改（空补丁）就口头输出“修复完成”。</p>
+<h4 id="sec-40" class="doc-h4">2. 核心机制与并发/边界设计细节</h4>
+<ol>
+<li><strong>主仓库只读 + 双 Git Worktree 物理隔离生命周期</strong>：<ul>
+<li><strong>主仓零触碰</strong>：主仓库工作区始终保持只读基准，所有工单操作均在状态目录的按工单隔离子路径下完成；底层涉及共享仓库元数据的 Git 工作树创建、快照提取与注销操作，统一经异步互斥锁协调，彻底避免高并发下撞上 Git 索引锁冲突；</li>
+<li><strong>全量补丁提取与安全过滤</strong>：从工单专属修复工作树提取标准补丁时，先执行完整工作区快照采集——<strong>将模型新建的未追踪文件与修改文件统一纳入补丁</strong>（避免重放时漏文件报模块缺失），同时通过排除规则强制剔除虚拟环境、构建缓存与密钥凭据文件；随后计算补丁 SHA-256 指纹，<strong>若为空补丁直接拦截置为异常阻塞态</strong>；</li>
+<li><strong>干净基线重放与无残留清理</strong>：基于工单锁定的同一基准提交，全新创建一棵干净的临时验证工作树，重放候选补丁后按参数列表逐条执行维护者预配置的冻结回归测试命令（不经 Shell 拼接以防命令注入，遇非零退出即停并受超时硬约束）；持久化退出码、变更文件清单与日志摘要后，在异常安全收尾块中先注销工作树注册，再配合<strong>只读文件属性清除与带退避重试的递归删除</strong>（专治 Windows 子进程句柄延迟释放导致的目录锁死），确保验证树 100% 零残留。</li>
+</ul></li>
+<li><strong>失败环境反馈有限自修与停滞识别闭环</strong>：<ul>
+<li>当独立验证返回非零退出码且未达最大修复轮次上限时，系统对标准输出与标准错误做<strong>保留关键上下文的有序裁剪</strong>（防几万行堆栈撑爆窗口），封装为“独立验收反馈事件”追加进工单账本并拉回派发态，驱动原 Worker 在既有修复树上精准迭代；</li>
+<li>每次验证失败均将本轮<strong>补丁 SHA-256 指纹及归一化错误日志</strong>与上一轮比对：若连续产出相同补丁或原地命中同一错误毫无进展，立即递增心跳上的验收停滞计数，触发 Watchdog <strong>验收停滞硬熔断</strong>转交人工；维护者随后可附带一行精准指导指令，直接在保留完好的修复工作树上原地恢复续修，无需从零重跑。</li>
+</ul></li>
+<li><strong>人工审批交付三道防线</strong>：<ul>
+<li>默认强制开启人工审批门禁，且即使审批通过也<strong>只创建待审查 PR/Issue，绝不强推分支或自动合并主干</strong>（未配置远端平台令牌时自动安全降级为本地产物归档交付）；</li>
+<li>审批瞬间执行三道硬校验：① 维护者白名单身份校验；② 工单必须处于候选待审批态且持有工单级互斥锁（防手抖连点重复建出两个相同 PR），并遵循<strong>“先确认远端接口返回成功链接、再落本地已交付终态”</strong>原则（网络超时时保留可安全重试的待审批态）；③ <strong>复算本地补丁 SHA-256 指纹</strong>并与已验收指纹严格比对，任何验收后篡改立即拒绝交付。</li>
+</ul></li>
+</ol>
+<h4 id="sec-41" class="doc-h4">3. 备选方案对比与最终取舍</h4>
+<div class="table-wrap"><table><thead><tr><th style="text-align:left">设计决策点</th><th style="text-align:left">备选方案</th><th style="text-align:left">最终方案</th><th style="text-align:left">核心权衡与风险兜底</th></tr></thead><tbody><tr><td style="text-align:left"><strong>并发修码目录隔离方式</strong></td><td style="text-align:left">① 共用主仓库目录加全局大锁；② 每张单全量重新克隆完整仓库</td><td style="text-align:left"><strong>主仓只读 + 共享 Git 对象库的双 Worktree 隔离（修复树 + 临时验证树）</strong></td><td style="text-align:left">相比共用目录彻底消除串写并支持并发；相比全量克隆节省数十倍磁盘空间与网络 IO，秒级派生干净基线。</td></tr><tr><td style="text-align:left"><strong>回归失败后的处理策略</strong></td><td style="text-align:left">① 单次测试失败直接判死刑；② 允许模型无上限循环重试</td><td style="text-align:left"><strong>裁剪报错作为环境反馈有限重试 + 补丁指纹/错误日志停滞熔断 + 原地人工指导恢复</strong></td><td style="text-align:left">既释放模型看真实报错自我纠错的能力，又在原地兜圈时确定性止损，且保留现场大幅降低人机接力返工成本。</td></tr></tbody></table></div>
+<h4 id="sec-42" class="doc-h4">4. 量化验证口径</h4>
+<ul>
+<li>在 <strong>6 路并发修码离线实验</strong>中（基于<strong>真实临时 Git 仓库 + 真实单元测试进程</strong>，并发投递 3 个有效修复、2 个故意错误修改与 1 个空补丁）：3 个有效修复准确进入候选待审批态，<strong>2 个错误补丁被真实断言失败拦截、1 个空补丁被直接置为阻塞态（异常补丁拦截率 100%）</strong>，主仓库保持 100% 干净，0 工作区串写，0 临时验证目录残留。</li>
+</ul>
+<h4 id="sec-43" class="doc-h4">5. 面试官高频深挖直答</h4>
+<ul>
+<li class="qa-item"><strong>深挖 1：“如果模型为了偷懒，直接在补丁里把报错的单元测试断言删掉来凑绿灯，独立验证器怎么防？”</strong><ul>
+<li class="qa-answer"><strong>应答要点</strong>：分两层防控——第一，独立验证器运行的是维护者在服务配置中冻结的验收命令，且在提取的变更文件清单与验证证据中会显式高亮所有被触达的文件路径；第二，结合工单可选的允许修改路径范围约束（例如修复业务模块时禁止触碰测试目录，越界即被 Watchdog 熔断）以及最终人工审批对补丁摘要的复核，让删改测试凑绿灯的行为无处遁形。</li>
+</ul></li>
+<li class="qa-item"><strong>深挖 2：“同一张单如果迭代了三版候选方案，怎么保证维护者点审批时交出去的正是他刚看过的那一版？”</strong><ul>
+<li class="qa-answer"><strong>应答要点</strong>：版本化成果表与补丁证据均绑定单调递增版本号与 SHA-256 指纹；若维护者看方案期间又有新追问进入，工单状态会被自动拉回派发/运行态，此时旧审批请求因状态机前置校验不满足“候选待审批态”被直接拦截；而对就绪态代码工单，交付前还会现场重算磁盘补丁哈希比对验收记录，彻底杜绝“审甲交乙”。</li>
+</ul></li>
+</ul>
+<hr class="section-divider">
+<h3 id="sec-44" class="doc-h3">【第 4 条】Agent Runtime 与异常治理</h3>
+<div class="resume-card"><span class="resume-badge">简历对标条目</span><div class="resume-body"><strong>简历原文</strong>：基于 asyncio 实现会话级队列与前后台并发池，按工具副作用执行安全读并行与写串行，8 路读耗时 185.3→51.5ms；结合 SQLite WAL 与 Watchdog 熔断调用循环、越界修改与停滞，5/5 中断任务完整恢复。</div></div>
+<h4 id="sec-45" class="doc-h4">1. 核心痛点与设计目标</h4>
+<p>常驻在线的维护系统必须同时应对高频轻量的群聊咨询与耗时数分钟的后台修码测试：若共享同一执行池，3 个修码任务就能把所有前台问答彻底饿死；单轮模型并发吐出多个读写工具时，无序并发会造成读写竞态与失败孤儿协程；此外，无人值守运行必须解决进程崩溃丢在途进度，以及模型“心跳正常却陷入动作振荡或乱改无辜文件”的隐蔽失控。</p>
+<h4 id="sec-46" class="doc-h4">2. 核心机制与并发/边界设计细节</h4>
+<ol>
+<li><strong>会话串行车道 + 前后台不借槽双并发池 + 三态繁忙策略</strong>：<ul>
+<li><strong>同车道严格串行</strong>：以会话或工单为单位划分独立执行车道，同一车道同一时刻仅运行一个回合，从根源消灭单任务上下文并发写竞态（空闲满 300 秒的车道由后台回收器自动清理防内存泄漏）；</li>
+<li><strong>前后台双信号量硬隔离</strong>：按请求来源划分为<strong>前台用户交互池</strong>与<strong>后台系统/修码任务池</strong>两个独立信号量，<strong>两池严格禁止互相借槽</strong>（后台修码池默认并发上限为 3，控制本机 CPU、磁盘与 Git 锁争抢），确保后台满载时前台咨询依然随时有槽位秒级响应；</li>
+<li><strong>三种繁忙提交策略</strong>：支持<strong>排队追加</strong>（常规顺序排队）、<strong>紧急抢占</strong>（取消当前在途载荷并插至队首，由同一车道工作协程唯一接管终态句柄）、以及<strong>工具间隙注入</strong>（暂存至车道注入邮箱，在模型与工具循环间隙无损合并进当前回合，若回合结束未赶上排空则自动平滑回退为下一轮排队追加）。</li>
+</ul></li>
+<li><strong>工具五类副作用并发契约与顺序滑动切分</strong>：<ul>
+<li>所有工具显式声明副作用枚举（<strong>只读、写入、命令执行、外部调用、未知</strong>）与并发安全布尔契约，未声明或未知工具一律默认保守串行；</li>
+<li>单轮收到多工具调用列表时，执行引擎<strong>严格按模型声明的原始因果顺序滑动切分批次</strong>：仅当遇到连续多个标记为“只读且并发安全”的调用时，才聚合成并行批次并发扇出，执行完毕严格按原始请求顺序归并回填，且批内任一调用遭遇外部取消或致命异常时<strong>统一级联取消并等待回收同批全部协程</strong>；一旦遇到写入、命令执行或外部写操作，立即作为<strong>独占串行屏障</strong>单独执行落盘后，再继续扫描后续工具，绝对禁止将写操作之后的读操作提前重排。</li>
+</ul></li>
+<li><strong>SQLite WAL 存算分离与崩溃孤儿幂等恢复</strong>：<ul>
+<li>初始化显式开启 <strong>WAL 预写日志模式</strong>与忙等超时，实现读写完全不互锁；所有同步 SQLite I/O 统一经后台线程卸载封装以防阻塞 <code>asyncio</code> 主事件循环，跨表状态流转全部收敛在微秒/毫秒级短事务内，<strong>严禁在持有数据库事务期间发起模型请求或等待子进程</strong>；</li>
+<li>服务异常崩溃重启时，Watchdog 启动恢复扫描器找出所有处于“已派发 / 执行中 / 独立验证中”但内存无活跃任务的孤儿工单：先删除旧进程遗留的过期心跳（防刚恢复就被误判超时），在事务内统一置为“可恢复中断态”，随后按原会话键重新入队——<strong>若磁盘既有修复工作树与基准提交完好则直接原地复用续跑，若目录受损则按持久化基准提交自动重建工作树</strong>；二次执行恢复扫描严格幂等，0 重复派发。</li>
+</ul></li>
+<li><strong>Watchdog 六类零模型成本确定性熔断（周期巡检 + 就地进度双触发）</strong>：<ul>
+<li><strong>三类硬运行故障</strong>：① <strong>心跳超时</strong>（超过静默阈值无进度更新，转可恢复中断态）；② <strong>连续同错</strong>（连续多次触发同一错误签名，转异常阻塞态）；③ <strong>预算超限</strong>（累计估算美元费用或累计总 Token 任一突破工单硬顶，转异常阻塞态）；</li>
+<li><strong>三类目标偏离（Goal Drift）</strong>：④ <strong>动作循环振荡</strong>——将“工具名 + 归一化核心目标参数”组合为动作指纹，在无工具报错演进前提下检测短窗口内单步重复（A→A→A）或双步周期振荡（A→B→A→B），既精准拦截原地死循环，又<strong>绝不误杀依次读取多个不同文件的正常探索</strong>；⑤ <strong>路径越界修改</strong>——当工单配置了允许修改路径前缀时，实时校验触达文件清单（含命令行间接修改并被 Git 快照捕获的文件及路径穿越段），越出前缀立即熔断；⑥ <strong>验收停滞</strong>——连续多轮独立验证补丁与归一化报错无实质变化；</li>
+<li><strong>双触发机制</strong>：除后台定时周期巡检外，Worker 每步上报心跳进度时同步执行就地目标偏离检查，防止短快轮次在两次定时巡检间隙溜过验收。</li>
+</ul></li>
+</ol>
+<h4 id="sec-47" class="doc-h4">3. 备选方案对比与最终取舍</h4>
+<div class="table-wrap"><table><thead><tr><th style="text-align:left">设计决策点</th><th style="text-align:left">备选方案</th><th style="text-align:left">最终方案</th><th style="text-align:left">核心权衡与风险兜底</th></tr></thead><tbody><tr><td style="text-align:left"><strong>状态持久化中间件选型</strong></td><td style="text-align:left">直接引入 Redis Streams + PostgreSQL 分布式栈</td><td style="text-align:left"><strong>单机 <code>asyncio + SQLite WAL</code> 短事务 + 线程卸载</strong></td><td style="text-align:left">契合单仓轻量自托管零外部依赖定位；并发修码仅个位数，真实瓶颈在分钟级模型与单测而非存储吞吐，且单库事务天然保证事件/工单/账本/订阅强一致。</td></tr><tr><td style="text-align:left"><strong>运行态目标偏离检测</strong></td><td style="text-align:left">每步额外调用独立大模型作为“监督裁判”打分</td><td style="text-align:left"><strong>零模型成本确定性三规则熔断 + 预留可插拔异步语义评估钩子</strong></td><td style="text-align:left">每步调裁判模型会使延迟与账单翻倍且裁判自身有幻觉误报；确定性规则以零成本 100% 拦住高频死循环/越界/停滞，高敏场景可按需挂载异步评估钩子。</td></tr><tr><td style="text-align:left"><strong>单轮多工具执行调度</strong></td><td style="text-align:left">全串行逐个执行，或无视类型全量 <code>gather</code> 并发</td><td style="text-align:left"><strong>五类副作用契约 + 连续安全纯读并发扇出 + 写操作独占串行屏障</strong></td><td style="text-align:left">消除先写后读因果倒置与并发写坏文件风险，同时在代码探索密集的多文件读取阶段吃满并行加速红利。</td></tr></tbody></table></div>
+<h4 id="sec-48" class="doc-h4">4. 量化验证口径</h4>
+<ul>
+<li><strong>8 路只读工具并发微基准</strong>：中位耗时由串行的 <strong>185.3ms 降至 51.5ms（降幅 72.2%）</strong>，返回顺序 100% 一致且 0 写冲突；</li>
+<li><strong>调度压测与隔离</strong>：万级请求确定性压测 0 丢失、0 非预期重复，真实施压下前台交互 P95 延迟由 <strong>13.57s 降至 11.66s</strong>；</li>
+<li><strong>故障注入与崩溃恢复</strong>：心跳停滞、连续同错、费用超限与动作循环/越界/停滞熔断命中率 <strong>100%</strong>；模拟崩溃重启后 <strong>5/5 张在途孤儿工单完整恢复（0 丢失、0 重复派发）</strong>。</li>
+</ul>
+<h4 id="sec-49" class="doc-h4">5. 面试官高频深挖直答</h4>
+<ul>
+<li class="qa-item"><strong>深挖 1：“同一轮里模型先请求写文件 A，紧接着请求读文件 B 和读文件 C，你的批次引擎怎么跑？”</strong><ul>
+<li class="qa-answer"><strong>应答要点</strong>：严格尊重因果顺序不做跨屏障重排——第一批先把“写文件 A”作为独占串行屏障同步执行落盘；待写操作彻底完成后，向后扫描发现“读 B、读 C”均为连续并发安全纯读，将其合并为第二批并行扇出读取，最终按 <code>写 A → 读 B → 读 C</code> 精确组装返回，既能读到最新写入结果又拿到并行收益。</li>
+</ul></li>
+<li class="qa-item"><strong>深挖 2：“SQLite 在并发异步写入时容易报锁忙冲突，你们靠什么保证高可靠不报错？”</strong><ul>
+<li class="qa-answer"><strong>应答要点</strong>：三层保障——① 开启 WAL 模式分离读写锁并配置合理忙等超时，使状态查询与监控巡检完全不阻塞写入；② 所有落库动作封装为微秒级纯内存数据落盘短事务，绝不在事务内夹带网络或子进程等待；③ 配合入口锁外去重、同话题分片串行与低后台并发上限，写入流量天然平滑，2,000 事件压测与 6 路并发修码均实现 0 锁冲突异常。</li>
+</ul></li>
+</ul>
+<hr class="section-divider">
+<h3 id="sec-50" class="doc-h3">【第 5 条】Evaluation Harness 与架构优化</h3>
+<div class="resume-card"><span class="resume-badge">简历对标条目</span><div class="resume-body"><strong>简历原文</strong>：构建离线评测与全链路 Tracing，追踪 P95 仅 2.25ms；对单会话、逐条路由、旧版直通与完整架构同负载对照，37 条交错事件下通过率由单会话 1/6 升至 6/6，Router 调用较逐条路由由 35 降至 10 次、减少 71.4%。</div></div>
+<h4 id="sec-51" class="doc-h4">1. 核心痛点与设计目标</h4>
+<p>Agent 系统极易陷入“改了一版裁剪或工具隐藏策略，看着单次输入 Token 暴降 80% 就宣布大功告成，实则模型漏约束导致端到端通过率暗中劣化”的自欺陷阱；同时多 Agent 异步链路跨越接入、路由、上下文、多轮工具与独立验收，一旦失败若无低开销全链路可观测手段，排障如同盲人摸象。</p>
+<h4 id="sec-52" class="doc-h4">2. 核心机制与并发/边界设计细节</h4>
+<ol>
+<li><strong>实验冻结、断点续跑与“三权分立”质量前置门禁</strong>：<ul>
+<li><strong>防篡改实验协议</strong>：评测启动前将任务集、模型变体、预算上限与验证规则序列化生成<strong>冻结计划哈希摘要</strong>并加排他目录锁；中途中断按试验块断点续跑时强制校验清单摘要未漂移；<strong>所有报错或超时的失败试验必须原样保留在证据分母中</strong>，严禁“挑跑绿的样本拼凑报告”；</li>
+<li><strong>三权分立声明门禁</strong>：将 <strong>“实验是否完整跑完”“测量过程是否有效无污染”“是否具备正向优化结论资格”</strong> 三者彻底解耦，并在计分卡中区分仅供内部排障的<strong>诊断分</strong>与可对外采信的<strong>认证分</strong>。任何效率类结论（降 Token、降延迟、降路由次数）都强制绑定质量前置条件——必须先证明任务通过率、非法工具调用率与重复无效调用率均未劣化，否则一票否决；</li>
+<li><strong>真实负优化拦截案例</strong>：在评测渐进式工具披露策略时，隐藏低频工具虽一口气削减了 <strong>92.9%</strong> 的工具定义 Token，但因多出检索转发回合导致任务通过数出现微降且端到端延迟上升，质量前置门禁直接将其判定为不具备默认开启正向资格，仅保留为超大工具集场景的显式可选项。</li>
+</ul></li>
+<li><strong>四臂六场景同负载端到端对照实验设计</strong>：<ul>
+<li><strong>四组架构对照臂</strong>：① <strong>单会话 Agent</strong>（单顺序循环 + 共享工作目录）；② <strong>逐条路由双层基线</strong>（具备隔离 Worker 与新版护栏，但关闭订阅直通与微批，每条请求均过 Router）；③ <strong>模拟旧版直通基线</strong>（开启订阅直通，但复现首轮消息漏落盘、无有效约束账本、无末轮未读清点、无退回机制、无偏离检测且草稿 560 字符截断）；④ <strong>完整版 Keeper</strong>（全量编排、约束账本、双树验收与 Watchdog 护栏）；</li>
+<li><strong>六大交错场景（共 37 条有序事件）</strong>：① 多轮需求改口与旧约束撤销；② 同话题无关插话主动退回重路由且保留原草稿；③ 飞书建单后 GitHub 维护者评论授权续接继承约束；④ 14 条并发突发首发消息合并单次路由；⑤ 末轮推理期间并发追问拦截保留；⑥ 1,224 字符长草稿无损交付 + 5 次纯确认 0 通知 + 真实 Git 修码验收 + 动作死循环熔断拦截；</li>
+<li><strong>防裁判偏心的三条公平性铁律</strong>：① 四臂均从<strong>同一份临时 Git 基准提交独立拷贝</strong>出发，重放完全一致的 37 条事件流，并校验各臂收件箱规范化摘要完全一致；② 脚本化模型替身对四臂一视同仁，<strong>仅允许读取送入模型接口的可见上下文消息与工具定义，严禁偷看外部全局状态作弊</strong>；③ 代码修改与回归验收运行<strong>真实 Git Worktree 与真实单元测试子进程</strong>，最终报告生成规范化 SHA-256 自校验摘要。</li>
+</ul></li>
+<li><strong>低开销全链路脱敏 Tracing 与三步快速排障法</strong>：<ul>
+<li>为每个执行回合分配全局唯一追踪标识，按轻量事件流串联模型请求耗时、缓存读写命中、记忆召回与上下文组装元数据、工具调用耗时及回执投递结果，配套本地时间线可视化面板；</li>
+<li><strong>统一落盘脱敏</strong>：所有写入审计库与追踪文件的载荷均经统一脱敏过滤器自动打码屏蔽 API 密钥、访问令牌与签名秘钥；</li>
+<li><strong>线上两分钟三步排障闭环</strong>：第一步查工单详情看停滞状态码、阻塞原因、最新验收退出码与账本未读/退回事件；第二步查收件箱策略审计核对准入信号分与角色裁决；第三步按工单会话键打开本地追踪时间线定位具体哪一轮上下文裁剪、缓存失配或工具超时。</li>
+</ul></li>
+</ol>
+<h4 id="sec-53" class="doc-h4">3. 四臂端到端评测结果与方案取舍</h4>
+<div class="table-wrap"><table><thead><tr><th style="text-align:left">对照架构臂</th><th style="text-align:center">端到端场景通过率</th><th style="text-align:center">Router 模型调用次数</th><th style="text-align:center">模拟总 Token 消耗</th><th style="text-align:center">每成功任务人工打扰次数 ↓</th><th style="text-align:left">核心失效或胜出归因</th></tr></thead><tbody><tr><td style="text-align:left"><strong>单会话 Agent</strong></td><td style="text-align:center">1/6（16.7%）</td><td style="text-align:center">0</td><td style="text-align:center">140,255</td><td style="text-align:center">37.00</td><td style="text-align:left">多任务上下文严重串扰、长草稿被后续回合覆盖、无独立隔离验收</td></tr><tr><td style="text-align:left"><strong>模拟旧版直通基线</strong></td><td style="text-align:center">1/6（16.7%）</td><td style="text-align:center">20</td><td style="text-align:center">64,009</td><td style="text-align:center">42.00</td><td style="text-align:left">省了 Token 但改口失忆、无关插话毁草稿、末轮吞追问、560 字截断</td></tr><tr><td style="text-align:left"><strong>逐条路由双层基线</strong></td><td style="text-align:center">5/6（83.3%）</td><td style="text-align:center">35</td><td style="text-align:center">122,622</td><td style="text-align:center">10.60</td><td style="text-align:left">隔离与护栏生效，但突发并发未合批且逐条过路由开销与打扰偏高</td></tr><tr><td style="text-align:left"><strong>完整版 Keeper</strong></td><td style="text-align:center"><strong>6/6（100.0%）</strong></td><td style="text-align:center"><strong>10</strong></td><td style="text-align:center"><strong>94,016</strong></td><td style="text-align:center"><strong>4.67</strong></td><td style="text-align:left"><strong>全场景 100% 达标；较逐条路由省 71.4% 路由调用、降 56.0% 人工打扰、省 23.3% Token</strong></td></tr></tbody></table></div>
+<h4 id="sec-54" class="doc-h4">4. 量化验证口径与证据边界声明</h4>
+<ul>
+<li><strong>全仓自动化回归</strong>：宿主机 <strong>532 项自动化单元与集成测试 100% 通过</strong>，静态代码检查 0 告警；</li>
+<li><strong>全链路 Tracing 微基准</strong>：1,000 组确定性配对基准实现 100% 链路关联，<strong>P95 额外延迟开销仅 2.25ms</strong>，单回合存储增量约 <strong>25 KiB</strong>；</li>
+<li><strong>主动证据边界声明</strong>：四臂对照采用确定性脚本模型替身配合真实 Git 与单测，在报告中显式标注为本地确定性架构基准（正向生产宣称标记置为关闭），用于严格证明控制流正确性、并发状态一致性与架构相对开销比例，<strong>不直接等同于线上真实大模型代码修复率或生产环境 SLA</strong>。</li>
+</ul>
+<h4 id="sec-55" class="doc-h4">5. 面试官高频深挖直答</h4>
+<ul>
+<li class="qa-item"><strong>深挖 1：“如果某项改动让任务通过率涨了 5%，但单任务算力成本暴涨了 3 倍，你们的评测体系怎么裁决？”</strong><ul>
+<li class="qa-answer"><strong>应答要点</strong>：绝不用黑盒加权总分掩盖指标冲突，而是采用<strong>“质量底线一票否决 + 单位验收成功任务综合成本 + 分维透明计分卡”</strong>。若多花 30% 单轮 Token 能把一次通过率从 50% 提到 90%，省掉了大量失败重跑浪费，单位成功任务总成本反而下降，计分卡判定为优质正向演进；反之若微弱提点却令单位成功成本翻三倍，效率分维会直接亮红灯告警，迫使回查追踪时间线定位冗余重试根因。</li>
+</ul></li>
+<li class="qa-item"><strong>深挖 2：“如果要把这套离线四臂评测推进到真实大模型线上实测，你会怎么设计实验防止接口抖动和费用失控？”</strong><ul>
+<li class="qa-answer"><strong>应答要点</strong>：评测底座已预留完整付费实验协议——① 先跑静态预算估算器锁定最大 Token 与美元花费硬顶；② 选取真实开源仓库 15～20 个历史可复现缺陷基准提交与真实测试集，冻结实验清单哈希并加排他锁支持断点续跑；③ 采用成对交替执行顺序抵消不同时段 API 延迟抖动与服务端缓存偏置，按多轮重复通过率与单位成功真实花费评估净收益。</li>
+</ul></li>
+<li class="qa-item"><strong>深挖 3：“四臂对照目前用的是脚本化模型替身，如果直接换成真实大模型重放这 37 条交错事件，你预判哪一步最容易跌破 100%？工程上如何兜底？”</strong><ul>
+<li class="qa-answer"><strong>应答要点</strong>：控制流硬护栏（锁外去重、末轮双防线排空、版本化无损存储、死循环硬熔断）是纯确定性代码，换真实模型同样 100% 生效；最可能出现概率波动的是两处<strong>依赖模型语义判断的软决策点</strong>——① 直通 Worker 面对边界模糊的插话时“漏调退回工具而强行硬答”；② 跨平台讨论措辞差异较大时 Router“漏识关联工单而重复建单”。工程兜底手段是：在直通入口增加轻量词项/模块重叠度异常提示辅助唤醒退回判断，在跨渠道摘要中强化 Issue 编号与报错签名等强特征锚点，并提供维护者一键合并/拆分工单指令兜底。</li>
+</ul></li>
+<li class="qa-item"><strong>深挖 4：“全链路 Tracing 记录了那么多模型与工具事件，为什么 P95 额外开销只有 2.25ms？万一进程崩溃瞬间最后一条追踪日志没刷盘，会影响工单恢复吗？”</strong><ul>
+<li class="qa-answer"><strong>应答要点</strong>：低开销源于<strong>零远程网络阻塞的本地轻量顺序追加写盘</strong>（单回合仅约 25 KiB 结构化脱敏文本）；更重要的是架构上严格遵循<strong>“可观测追踪流与业务状态真相源彻底解耦”</strong>——工单恢复与状态流转 100% 依赖 SQLite WAL 强一致事务表，绝不反向依赖 Tracing 日志做状态重建，因此极端断电丢失末尾一两条追踪记录仅影响事后查看最后一步耗时细节，对孤儿工单 5/5 幂等恢复零影响。</li>
+</ul></li>
+</ul>
+<hr class="section-divider">
+<h2 id="sec-56" class="doc-h2">第六部分：高频跨界扩展追问与分布式架构演进</h2>
+<h3 id="sec-57" class="doc-h3">1. Function Calling 与 MCP 协议在系统中如何协同落地与容错？</h3>
+<ul>
+<li><strong>协同边界</strong>：Function Calling 提供模型侧结构化工具调用输出协议；MCP 提供统一的外部工具进程与远端能力接入标准，使运行时内核无需硬编码第三方工具逻辑。</li>
+<li><strong>工程容错细节</strong>：统一连接管理器支持<strong>标准输入输出、服务端推送事件、流式 HTTP</strong> 三种传输方式，并由异步资源栈集中托管连接启停回收；所有远端工具自动挂载<strong>服务端命名空间前缀</strong>防重名冲突并设独立调用超时。针对失败采取分级策略：若在禁止派生子进程的受限沙箱内错误配置了本地子进程传输，启动即快速硬失败拒绝带病运行；若某个外部远端 MCP 服务瞬时网络不可达，则记录告警优雅跳过，不拖垮本地核心维护链路；同时显式隔离底层协议库在单次工具超时时可能向上泄漏的异步取消异常，防止误杀整轮执行会话。</li>
+</ul>
+<h3 id="sec-58" class="doc-h3">2. 代码仓库维护场景为何采用 Agentic Search 而非静态向量 RAG？若拓展至非代码长文档知识库问答又该如何设计混合 RAG？</h3>
+<ul>
+<li><strong>代码侧弃用静态切片向量 RAG 的原因</strong>：源码强依赖<strong>精确符号定义、跨文件调用拓扑与实时分支基线一致性</strong>。静态固定长度切片一是极易劈开函数签名与控制流上下文，二是高频提交与多工作树并发修改会使静态向量索引滞后召回陈旧代码，三是模糊余弦相似无法替代精确标识符引用查找。因此代码维护层采用 <strong>Agentic Search 范式</strong>（根目录边界保护下的目录树浏览 + 纯读并发扇出的精确正则/符号搜索 + 本地 BM25 索引 + 工单约束账本）。</li>
+<li><strong>非代码文档知识库的混合 RAG + Rerank 标准设计（岗位延伸场景应答）</strong>：若需为仓库配套的数千篇架构设计文档、RFC 与历史 Issue 讨论构建知识问答能力，则采用经典两阶段混合检索链路——① <strong>结构感知分块</strong>：按 Markdown 标题层级与代码块完整边界做语义切分，每块注入“文档标题 + 章节面包屑路径 + 更新时间”元数据前缀防语境丢失；② <strong>双路混合召回</strong>：一路用 BM25 精准命中专有配置项、错误码与版本号，另一路用稠密向量嵌入召回同义自然语言表述；③ <strong>融合与重排序</strong>：经倒数秩融合（RRF）初筛 Top-50 后，送入交叉编码器（Cross-Encoder Reranker）精排截断至 Top-5 注入提示词；④ <strong>闭环评测</strong>：以检索召回率（Recall@K）、上下文信噪比与回答忠实度（无幻觉引用溯源）三项指标纳入离线门禁管控。</li>
+</ul>
+<h3 id="sec-59" class="doc-h3">3. 本系统的异步事件驱动模型与 Redis 的 Reactor 事件循环有何异同？</h3>
+<ul>
+<li><strong>底层同源，抽象升维</strong>：Redis 的 Reactor 模型工作在<strong>网络 I/O 传输层</strong>，通过操作系统 I/O 多路复用在单线程内实现高并发连接的微秒级内存命令分发；Keeper 底层的 <code>asyncio</code> 事件循环同样复用了操作系统 I/O 多路复用调度网络连接、Webhook、定时器与子进程管道，但 Keeper 核心构建的是<strong>应用领域层事件驱动架构（EDA）</strong>——管理的是耗时数十秒至数十分钟、跨越持久化事务状态机、双工作树沙箱与外部监控熔断的长周期研发工单生命周期。</li>
+</ul>
+<h3 id="sec-60" class="doc-h3">4. 若从单仓自托管扩展至百仓多租户高并发平台，如何演进为分布式架构？</h3>
+<ul>
+<li><strong>容量瓶颈量化（排队论 Little 定律）</strong>：由稳态排队公式 <div class="math-block"><var>L</var> <span class="math-op">=</span> <var>λ</var><var>W</var></div> 可知，代码修复 Agent 的单任务平均驻留耗时 <span class="math-inline"><var>W</var></span> 高达 <strong>60～180 秒</strong>；即便入站有效修复到达率 <span class="math-inline"><var>λ</var></span> 仅为 <strong>5～10 QPS</strong>，系统内同时积压的活跃在途工单数 <span class="math-inline"><var>L</var></span> 也会达到 <strong>300～1,800 个</strong>，远超单机进程的文件句柄、Git 工作树磁盘 I/O 与 SQLite 单写锁承载上限。</li>
+<li><strong>平滑四步分布式演进方案</strong>（当前单机版已实现存算分离状态机内核，演进无需推翻领域模型）：<ol>
+<li><strong>接入路由面与重型执行面物理拆分</strong>：将轻量无状态的 Webhook/IM 接入与只读 Router 拆为独立无状态网关集群，引入持久化流式消息队列（如 Redis Streams）承接分派事件削峰填谷，使重型修码与独立验证 Worker 容器集群可按队列积压深度独立弹性扩缩容；</li>
+<li><strong>PostgreSQL 状态机 CAS 抢占、递增围栏租约与外部接口防脑裂</strong>：状态库平滑迁移至 PostgreSQL；多 Worker 节点消费工单时通过基于状态条件的原子更新（CAS）抢占执行权，同时引入<strong>心跳续租 + 单调递增租约令牌（Fencing Token）</strong>——每次合法接管令牌号加一，后续一切数据库状态写回强制校验当前最大令牌号，防止网络分区假死节点恢复后发生库内脑裂脏写。针对<strong>调远端 GitHub/Gitee 接口创建 PR 等非数据库外部副作用</strong>，自治 Worker 严禁直接持有远端平台写凭据直调外部接口，所有远端交付统一收口至受控审批交付网关：网关发起外部调用前必须在数据库短事务内原子核验当前有效租约令牌并写入唯一交付意图幂等键，同时叠加代码托管平台侧“同一源分支向目标分支仅允许存在唯一活跃 PR”的平台级幂等约束实现双重防重；</li>
+<li><strong>跨节点追问路由与补丁增量 Checkpoint 接管</strong>：在途追问遵循“先落 PostgreSQL 账本保不丢，再经发布订阅通道精准通知当前持有租约的 Worker 节点排空注入邮箱”；Worker 每完成一轮有效修改即将相对基准提交的补丁增量持久化至对象存储，若执行节点宕机，新接管节点拉取基准提交并重放最新补丁 Checkpoint 即可秒级无损续跑，无需从头重改；</li>
+<li><strong>上游大模型网关全局原子双令牌桶限流</strong>：在多节点模型调用出口接入基于 Redis Lua 脚本的全局原子双令牌桶（同时约束每分钟请求数 RPM 与每分钟 Token 数 TPM），并为前台交互池预留保底配额，防止后台批量修码节点并发打爆上游模型 API 引发全局 429 雪崩。</li>
+</ol></li>
+</ul>
+<h3 id="sec-61" class="doc-h3">5. 若基于本系统沉淀的运行轨迹做 Agent 经验进化（Skill 演进）或后训练蒸馏（SFT / DPO），如何设计数据飞轮？（下一阶段演进设计）</h3>
+<ul>
+<li><strong>前提边界声明</strong>：当前已落地仓库的程序性记忆为静态受控目录按需加载，<strong>未内置</strong>在线自动改写提示词或自动上线新 Skill 的自进化逻辑（避免未经核验的错误经验自我强化污染线上行为）。但 Keeper 架构天然具备构建高质量数据飞轮的核心资产——<strong>干净基线独立回归验证器提供的客观真值奖励信号（非人工主观打分），以及全链路脱敏 Tracing 记录的完整状态—动作—反馈轨迹</strong>。</li>
+<li><strong>双轨演进飞轮设计</strong>：<ol>
+<li><strong>受控程序性记忆沉淀（Offline Skill Synthesis &amp; Gate）</strong>：离线批处理筛选“经历多轮排查或首轮验证失败后最终独立验收全绿、且经维护者审批交付”的高价值轨迹，提炼共性排障规程生成候选 Skill 草案；候选 Skill 绝不直接上线，必须先送入冻结的 Evaluation Harness 做“挂载候选 Skill vs 基线”成对对照，只有通过<strong>三权分立质量前置门禁</strong>（任务通过率不降、单位成功综合成本显著下降）并经维护者人工审查确认后，才合入正式受控技能池；</li>
+<li><strong>面向路由与修码小模型的轨迹蒸馏与偏好对齐（SFT + DPO）</strong>：<ul>
+<li><strong>SFT 能力蒸馏</strong>：提取只读 Router 的高准确分流决策样本，以及 Worker 端“一次独立验收全绿且未触发任何偏离告警”的最短洁净轨迹，经敏感信息二次清洗后用于微调低延迟轻量模型（如承接高频路由分流与常规缺陷初修，大幅压降推理成本）；</li>
+<li><strong>DPO 成对偏好抑制幻觉与死循环</strong>：利用 Keeper 同一工单同一基准提交下的<strong>天然成对对比轨迹</strong>——将“首轮独立验收断言失败、空补丁或触发 Watchdog 动作循环/越界熔断的错误轨迹”作为负样本（Rejected），将“吸收客观测试报错环境反馈后次轮独立验收全绿的修正轨迹”作为正样本（Chosen），构造高质量偏好对齐数据集执行 DPO 训练，从模型内生分布上抑制删改测试凑绿灯与原地死循环倾向。</li>
+</ul></li>
+</ol></li>
+</ul>
+<h3 id="sec-62" class="doc-h3">6. 【压力面高频防守】后台默认仅 3 路并发修码，设计分片锁、微批、约束账本、双工作树与六类熔断是否属于“为了写简历过度设计”？若必须做减法先砍哪个模块？</h3>
+<ul>
+<li><strong>第一层（举出主动克制过度设计的三项铁证）</strong>：架构选型始终严格锚定单仓轻量自托管边界——① 状态存储没有盲目堆砌 Redis + PostgreSQL + Kafka，而是选用零外部中间件依赖的 <code>asyncio + SQLite WAL</code>；② 目标偏离检测没有上高延迟高成本的“每步独立大模型裁判”，而是采用零模型成本的确定性规则；③ 演进收口时主动裁撤了无关前端界面与实验模块。</li>
+<li><strong>第二层（阐明保留机制均由“与并发度无关的真实故障”驱动）</strong>：即便全仓库只有 <strong>1 名维护者、后台并发设为 1</strong>，真实人机交互与大模型概率缺陷依然会高频触发以下故障——人在即时通讯群习惯把一句话拆成四五条短消息连发（无分片锁与微批就会建出 4 张重复工单）、聊到第三轮推翻第一轮版本要求（无有效约束账本就会新旧指令打架）、顺嘴在原线程问另一个问题（无单次退回就会覆盖辛苦写好的长草稿）、在模型思考最后两秒补一句限制（无双重排空清点就会静默丢需求）、模型自己在原目录改测试凑绿灯或原地反复执行失败命令烧光账单（无双工作树干净基线重放与 Watchdog 熔断就会交付假补丁或无限烧钱）。因此这些不是“高并发炫技”，而是把概率模型变成可用工程软件的<strong>最小可靠性闭环</strong>。</li>
+<li><strong>第三层（极限做减法的裁剪优先级）</strong>：若在极简资源约束下必须做减法，优先砍掉<strong>“底座跨会话双层长期记忆”与“渐进式 BM25 工具披露”</strong>（单仓维护工具数量有限且无需跨用户画像记忆），甚至可将微批窗口简化为纯队列合并；但<strong>“只读 Router 权限物理隔离 + 工单有效约束账本 + 双工作树干净基线独立验收 + 外部硬熔断”</strong>这四块守住安全性与交付正确性的基石绝不能砍。</li>
+</ul>
+<hr class="section-divider">
+<h2 id="sec-63" class="doc-h2">第七部分：核心指标口径速查与面试 5 条红线</h2>
+<h3 id="sec-64" class="doc-h3">1. 简历与扩展全量数据口径速查表</h3>
+<div class="table-wrap"><table><thead><tr><th style="text-align:left">核心指标</th><th style="text-align:left">准确业务含义</th><th style="text-align:left">实验设计前提与验证口径</th></tr></thead><tbody><tr><td style="text-align:left"><strong>72.1%</strong></td><td style="text-align:left">滚动 Prompt Cache 单任务降本幅度</td><td style="text-align:left"><strong>36 组配对 / 72 次试验 / 504 次真实模型调用</strong>，两组均 36/36 全通前提下，稳定前缀配合四断点缓存核算使<strong>单次验收成功任务估算成本</strong>下降 72.1%（精确值 72.08%）</td></tr><tr><td style="text-align:left"><strong>6 路并发 100% 拦截</strong></td><td style="text-align:left">异常与假阳性补丁拦截率</td><td style="text-align:left">离线 6 路并发修码（3 有效 + 2 故意错误 + 1 空补丁），<strong>真实 Git Worktree + 真实单测</strong>，3 就绪、2 断言失败拦截、1 空补丁阻塞，主仓干净，0 串写、0 临时目录残留</td></tr><tr><td style="text-align:left"><strong>185.3 → 51.5ms</strong></td><td style="text-align:left">8 路只读工具耗时下降</td><td style="text-align:left">8 路并发安全纯读工具微基准中位耗时对比（顺序串行 vs 并发扇出保序归并，<strong>降幅 72.2%</strong>，0 写冲突）</td></tr><tr><td style="text-align:left"><strong>5/5</strong></td><td style="text-align:left">崩溃中断工单恢复率</td><td style="text-align:left">崩溃故障注入实验：5 张处于运行/派发/验证态的孤儿工单在重启扫描后 <strong>5/5 完整恢复</strong>，清理过期心跳且二次扫描幂等 <strong>0 重复派发</strong></td></tr><tr><td style="text-align:left"><strong>2.25ms / 25 KiB</strong></td><td style="text-align:left">全链路脱敏 Tracing 开销</td><td style="text-align:left"><strong>1,000 组确定性配对基准</strong>，实现 100% 链路事件关联，开启追踪的 <strong>P95 额外延迟仅 2.25ms</strong>，单回合磁盘增量约 25 KiB</td></tr><tr><td style="text-align:left"><strong>37 条交错事件 / 6 场景</strong></td><td style="text-align:left">四臂端到端统一测试负载</td><td style="text-align:left">四组架构臂从同一临时 Git 基准提交重放完全一致的 37 条交错事件（含 14 条并发突发、5 次纯确认、1,224 字符长草稿），校验入库摘要一致</td></tr><tr><td style="text-align:left"><strong>1/6 → 6/6</strong></td><td style="text-align:left">端到端交错场景通过率</td><td style="text-align:left">四臂对照结果：单会话 <strong>1/6</strong>、模拟旧版直通 <strong>1/6</strong>、逐条路由双层 <strong>5/6</strong>、<strong>完整版 Keeper 6/6（100%）</strong>；改口遵循率与末轮保留率均达 <strong>100%</strong></td></tr><tr><td style="text-align:left"><strong>35 → 10 次（-71.4%）</strong></td><td style="text-align:left">协调层 Router 模型调用降幅</td><td style="text-align:left">四臂端到端对照中完整版相较逐条路由双层；同期<strong>每成功任务人工打扰由 10.60 降至 4.67 次（-56.0%）</strong>，模拟总 Token 由 <strong>122,622 降至 94,016（-23.3%）</strong></td></tr><tr><td style="text-align:left"><strong>120 → 20 次（-83.3%）</strong></td><td style="text-align:left">纯订阅直通专项路由降幅</td><td style="text-align:left">20 组话题 × 6 轮（1 首发 + 5 追问）成对交替对照，Router 调用减少 100 次，模拟分发耗时下降 <strong>68.2%</strong></td></tr><tr><td style="text-align:left"><strong>92.9%（门禁拦截案例）</strong></td><td style="text-align:left">渐进式工具披露负优化拦截</td><td style="text-align:left">隐藏低频工具虽减少 92.9% 工具定义 Token，但因任务通过数微降且延迟上升，被<strong>三权分立质量前置门禁</strong>拒绝认定为默认正向优化</td></tr></tbody></table></div>
+<hr class="section-divider">
+<h3 id="sec-65" class="doc-h3">2. 面试严禁触碰的 5 条红线</h3>
+<div class="redline-box"><div class="redline-box-header">面试高压红线（严禁触碰）</div><ol class="redline-list">
+<li><strong>严禁宣称“自动提炼 Skill 自进化”</strong>：当前系统程序性记忆为静态受控目录与两段式按需加载，<strong>不含</strong>自动从轨迹提炼新 Skill 并上线自进化的闭环；若面试官追问自进化，应明确作为后续演进规划作答（从独立验收通过的高质量轨迹提炼候选规程 → 经冻结离线基准 A/B 门禁不掉点校验 → 维护者人工审批激活）。</li>
+<li><strong>严禁将 Redis / PostgreSQL 说成 Keeper 当前已上线源码</strong>：Keeper 当前仓库真实落地为 <strong><code>asyncio + SQLite WAL</code></strong> 轻量自托管架构；Redis 与 PostgreSQL 仅作为分布式演进方案，或你在另一项目 <code>BlindTalk</code> 中的真实组件提及，切勿张冠李戴。</li>
+<li><strong>严禁混淆 <code>BlindTalk</code> 的并发技术边界</strong>：若面试联动问到简历另一项目 <code>BlindTalk</code>，务必守住事实——它是双实例部署服务（非微服务集群），<strong>未使用 Redis 分布式锁</strong>；其并发防重依靠 MySQL 行锁、乐观版本号与唯一索引，故障接管依靠 MySQL 租约令牌 + 心跳续租 + 阶段 Checkpoint，Redis 仅承担二级缓存、Lua 单调版本防旧写、发布订阅跨实例失效本地缓存及 Lua 限流熔断。</li>
+<li><strong>严禁串用早期无关本地原型的旧数字</strong>：讲述 Keeper 时绝不引用早期另一套纯本地实验原型的指标或名词（如 <code>16.19%</code>、<code>60→0</code>、<code>workspace 漂移 6/6</code>、<code>12 项回归</code>），所有数字严格以前表为准。</li>
+<li><strong>务必主动声明离线评测证据边界</strong>：凡提及四臂对照（6/6、-71.4%）与 6 路并发拦截（100%）数据，主动说明该实验采用<strong>仅见可见上下文的脚本化模型替身 + 真实 Git 工作树与真实单测</strong>，用于客观验证控制流、状态机一致性与架构相对开销，<strong>不等同于线上真实大模型修复率或生产 SLA</strong>——这种诚实严谨的工程边界感在资深面试官眼中是极强的加分项。</li>
+</ol></div>
+      </main>
+    </div>
+  </div>
+
+  <button type="button" class="back-top" id="backTopBtn">↑ 顶部</button>
+
+  <script>
+    (function () {
+      const root = document.documentElement;
+      const themeBtn = document.getElementById("themeBtn");
+      const printBtn = document.getElementById("printBtn");
+      const menuBtn = document.getElementById("menuBtn");
+      const sidebar = document.getElementById("sidebar");
+      const tocToggleBtn = document.getElementById("tocToggleBtn");
+      const progressBar = document.getElementById("progressBar");
+      const backTopBtn = document.getElementById("backTopBtn");
+      const docMain = document.getElementById("docMain");
+
+      /* 1. Theme Persistence */
+      function applyTheme(theme) {
+        root.setAttribute("data-theme", theme);
+        themeBtn.textContent = theme === "dark" ? "☀️ 亮色" : "🌙 暗色";
+        try { localStorage.setItem("keeper-doc-theme", theme); } catch (e) {}
+      }
+      let savedTheme = null;
+      try { savedTheme = localStorage.getItem("keeper-doc-theme"); } catch (e) {}
+      if (savedTheme === "dark" || savedTheme === "light") {
+        applyTheme(savedTheme);
+      } else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) {
+        applyTheme("dark");
+      }
+      themeBtn.addEventListener("click", function () {
+        applyTheme(root.getAttribute("data-theme") === "dark" ? "light" : "dark");
+      });
+      printBtn.addEventListener("click", function () { window.print(); });
+
+      /* 2. Mobile Sidebar & Sub-TOC Collapse */
+      menuBtn.addEventListener("click", function () { sidebar.classList.toggle("open"); });
+      let subCollapsed = false;
+      tocToggleBtn.addEventListener("click", function () {
+        subCollapsed = !subCollapsed;
+        document.querySelectorAll(".toc-children").forEach(function (el) {
+          el.classList.toggle("collapsed", subCollapsed);
+        });
+        tocToggleBtn.textContent = subCollapsed ? "展开子项" : "折叠子项";
+      });
+      document.getElementById("tocNav").addEventListener("click", function (e) {
+        if (e.target.classList.contains("toc-link")) sidebar.classList.remove("open");
+      });
+
+      /* 3. Scroll Progress & Scrollspy */
+      const tocLinks = Array.from(document.querySelectorAll(".toc-link"));
+      const linkMap = new Map();
+      tocLinks.forEach(function (a) { linkMap.set(a.getAttribute("data-target"), a); });
+      const headings = Array.from(docMain.querySelectorAll("h2[id], h3[id], h4[id]")).filter(function (h) {
+        return linkMap.has(h.id);
+      });
+
+      function updateScroll() {
+        const scrollTop = window.scrollY || document.documentElement.scrollTop;
+        const docHeight = document.documentElement.scrollHeight - window.innerHeight;
+        const pct = docHeight > 0 ? Math.min(100, Math.max(0, (scrollTop / docHeight) * 100)) : 0;
+        progressBar.style.width = pct.toFixed(1) + "%";
+        backTopBtn.classList.toggle("visible", scrollTop > 420);
+
+        let activeId = headings.length ? headings[0].id : null;
+        for (let i = 0; i < headings.length; i++) {
+          if (headings[i].getBoundingClientRect().top <= 120) {
+            activeId = headings[i].id;
+          } else {
+            break;
+          }
+        }
+        tocLinks.forEach(function (a) { a.classList.remove("active"); });
+        if (activeId && linkMap.has(activeId)) linkMap.get(activeId).classList.add("active");
+      }
+      window.addEventListener("scroll", updateScroll, { passive: true });
+      updateScroll();
+      backTopBtn.addEventListener("click", function () { window.scrollTo({ top: 0, behavior: "smooth" }); });
+
+      /* 4. Copy Oral Script */
+      docMain.addEventListener("click", function (e) {
+        const btn = e.target.closest(".copy-btn");
+        if (!btn) return;
+        const text = btn.getAttribute("data-copy") || "";
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(function () {
+            const orig = btn.textContent;
+            btn.textContent = "✓ 已复制";
+            setTimeout(function () { btn.textContent = orig; }, 1600);
+          });
+        }
+      });
+
+      /* 5. Checklist & Self-Test Mastery Persistence */
+      const taskCheckboxes = Array.from(document.querySelectorAll(".task-cb"));
+      const subBadge = document.getElementById("subBadge");
+      const docSlug = document.body.getAttribute("data-doc") || "";
+
+      function refreshDaoxueBadge() {
+        if (docSlug !== "daoxue" || !taskCheckboxes.length) return;
+        const done = taskCheckboxes.filter(function (c) { return c.checked; }).length;
+        subBadge.textContent = "源码导学 · 必备知识点 " + done + " / " + taskCheckboxes.length + " 项";
+      }
+
+      taskCheckboxes.forEach(function (cb) {
+        const key = "keeper-" + cb.getAttribute("data-cb-id");
+        try {
+          const val = localStorage.getItem(key);
+          if (val === "1") cb.checked = true;
+          if (val === "0") cb.checked = false;
+        } catch (e) {}
+        cb.addEventListener("change", function () {
+          try { localStorage.setItem(key, cb.checked ? "1" : "0"); } catch (e) {}
+          refreshDaoxueBadge();
+        });
+      });
+      refreshDaoxueBadge();
+
+      const qcards = Array.from(document.querySelectorAll(".pred-qcard"));
+      function refreshMasteryBadge() {
+        if (!qcards.length) return;
+        const done = qcards.filter(function (c) { return c.classList.contains("mastered"); }).length;
+        subBadge.textContent = "AI Agent 岗 · 自测掌握 " + done + " / " + qcards.length + " 题";
+      }
+      qcards.forEach(function (card) {
+        const qid = card.getAttribute("data-qid");
+        const btn = card.querySelector(".mastery-btn");
+        const key = "keeper-mastery-" + qid;
+        try {
+          if (localStorage.getItem(key) === "1") {
+            card.classList.add("mastered");
+            if (btn) btn.textContent = "✓ 已掌握";
+          }
+        } catch (e) {}
+        if (btn) {
+          btn.addEventListener("click", function () {
+            const nowMastered = card.classList.toggle("mastered");
+            btn.textContent = nowMastered ? "✓ 已掌握" : "○ 标记掌握";
+            try { localStorage.setItem(key, nowMastered ? "1" : "0"); } catch (e) {}
+            refreshMasteryBadge();
+          });
+        }
+      });
+      refreshMasteryBadge();
+
+      const blindBtn = document.getElementById("blindBtn");
+      if (blindBtn) {
+        blindBtn.addEventListener("click", function () {
+          const on = document.body.classList.toggle("blind-mode");
+          blindBtn.classList.toggle("active-mode", on);
+          blindBtn.textContent = on ? "👁️ 显示得分点" : "🙈 盲测遮罩";
+          if (!on) {
+            document.querySelectorAll("li.answer-points.revealed").forEach(function (el) {
+              el.classList.remove("revealed");
+            });
+          }
+        });
+        docMain.addEventListener("click", function (e) {
+          if (!document.body.classList.contains("blind-mode")) return;
+          const ap = e.target.closest("li.answer-points");
+          if (ap) ap.classList.toggle("revealed");
+        });
+      }
+
+      /* 6. Instant Client-Side Keyword Search */
+      const searchInput = document.getElementById("searchInput");
+      const searchCount = document.getElementById("searchCount");
+      const prevHitBtn = document.getElementById("prevHitBtn");
+      const nextHitBtn = document.getElementById("nextHitBtn");
+      let hits = [];
+      let hitIndex = -1;
+
+      function clearHighlights() {
+        const marks = docMain.querySelectorAll("mark.search-hit");
+        marks.forEach(function (mark) {
+          const parent = mark.parentNode;
+          parent.replaceChild(document.createTextNode(mark.textContent), mark);
+          parent.normalize();
+        });
+        hits = [];
+        hitIndex = -1;
+        searchCount.textContent = "";
+      }
+
+      function performSearch(query) {
+        clearHighlights();
+        const q = query.trim();
+        if (!q) return;
+        const qLower = q.toLowerCase();
+        const walker = document.createTreeWalker(docMain, NodeFilter.SHOW_TEXT, {
+          acceptNode: function (node) {
+            if (!node.nodeValue || !node.nodeValue.trim()) return NodeFilter.FILTER_REJECT;
+            const p = node.parentElement;
+            if (!p) return NodeFilter.FILTER_REJECT;
+            if (p.closest("svg, script, style, .mermaid-details, .copy-btn, .mastery-btn")) {
+              return NodeFilter.FILTER_REJECT;
+            }
+            return node.nodeValue.toLowerCase().indexOf(qLower) !== -1
+              ? NodeFilter.FILTER_ACCEPT
+              : NodeFilter.FILTER_SKIP;
+          }
+        });
+
+        const textNodes = [];
+        while (walker.nextNode()) textNodes.push(walker.currentNode);
+
+        textNodes.forEach(function (node) {
+          const val = node.nodeValue;
+          const lower = val.toLowerCase();
+          const frag = document.createDocumentFragment();
+          let pos = 0;
+          let idx;
+          while ((idx = lower.indexOf(qLower, pos)) !== -1) {
+            if (idx > pos) frag.appendChild(document.createTextNode(val.slice(pos, idx)));
+            const m = document.createElement("mark");
+            m.className = "search-hit";
+            m.textContent = val.slice(idx, idx + q.length);
+            frag.appendChild(m);
+            hits.push(m);
+            pos = idx + q.length;
+          }
+          if (pos < val.length) frag.appendChild(document.createTextNode(val.slice(pos)));
+          node.parentNode.replaceChild(frag, node);
+        });
+
+        if (hits.length > 0) jumpToHit(0);
+        else searchCount.textContent = "0 处";
+      }
+
+      function jumpToHit(index) {
+        if (!hits.length) return;
+        if (hitIndex >= 0 && hits[hitIndex]) hits[hitIndex].classList.remove("current");
+        hitIndex = (index + hits.length) % hits.length;
+        const target = hits[hitIndex];
+        target.classList.add("current");
+        searchCount.textContent = (hitIndex + 1) + " / " + hits.length;
+        target.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+
+      let timer = null;
+      searchInput.addEventListener("input", function () {
+        clearTimeout(timer);
+        timer = setTimeout(function () { performSearch(searchInput.value); }, 110);
+      });
+      searchInput.addEventListener("keydown", function (e) {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          jumpToHit(e.shiftKey ? hitIndex - 1 : hitIndex + 1);
+        } else if (e.key === "Escape") {
+          searchInput.value = "";
+          clearHighlights();
+          searchInput.blur();
+        }
+      });
+      prevHitBtn.addEventListener("click", function () { jumpToHit(hitIndex - 1); });
+      nextHitBtn.addEventListener("click", function () { jumpToHit(hitIndex + 1); });
+
+      document.addEventListener("keydown", function (e) {
+        const activeTag = document.activeElement ? document.activeElement.tagName : "";
+        if ((e.key === "/" && activeTag !== "INPUT" && activeTag !== "TEXTAREA") ||
+            ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k")) {
+          e.preventDefault();
+          searchInput.focus();
+          searchInput.select();
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

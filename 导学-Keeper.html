@@ -1,0 +1,1145 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>导学-Keeper —— 源码阅读路径、核心原理解析与设计决策</title>
+  <style>
+    :root {
+      --bg: #F8FAFC;
+      --surface: #FFFFFF;
+      --surface-2: #F1F5F9;
+      --surface-hover: #E2E8F0;
+      --text: #0F172A;
+      --text-secondary: #334155;
+      --text-muted: #64748B;
+      --border: #E2E8F0;
+      --border-strong: #CBD5E1;
+      --accent: #2563EB;
+      --accent-strong: #1D4ED8;
+      --accent-soft: #EFF6FF;
+      --teal: #0D9488;
+      --teal-soft: #F0FDFA;
+      --warn: #D97706;
+      --warn-soft: #FFFBEB;
+      --danger: #E11D48;
+      --danger-soft: #FFF1F2;
+      --code-bg: #F1F5F9;
+      --code-text: #0F172A;
+      --mark-bg: #FEF08A;
+      --mark-active: #F97316;
+      --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.06);
+      --shadow-md: 0 6px 20px rgba(15, 23, 42, 0.07);
+
+      --svg-canvas: #F8FAFC;
+      --svg-node: #FFFFFF;
+      --svg-node-highlight: #EFF6FF;
+      --svg-border: #CBD5E1;
+      --svg-border-strong: #94A3B8;
+      --svg-text: #0F172A;
+      --svg-muted: #475569;
+      --svg-accent: #2563EB;
+      --svg-accent-strong: #1E40AF;
+      --svg-teal: #0F766E;
+      --svg-warn: #B45309;
+      --svg-head-accent: #DBEAFE;
+      --svg-head-teal: #CCFBF1;
+      --svg-head-warn: #FEF3C7;
+      --svg-head-muted: #E2E8F0;
+    }
+
+    [data-theme="dark"] {
+      --bg: #0B1120;
+      --surface: #111827;
+      --surface-2: #0F172A;
+      --surface-hover: #1E293B;
+      --text: #F1F5F9;
+      --text-secondary: #CBD5E1;
+      --text-muted: #94A3B8;
+      --border: #1E293B;
+      --border-strong: #334155;
+      --accent: #60A5FA;
+      --accent-strong: #93C5FD;
+      --accent-soft: rgba(37, 99, 235, 0.16);
+      --teal: #2DD4BF;
+      --teal-soft: rgba(13, 148, 136, 0.14);
+      --warn: #FBBF24;
+      --warn-soft: rgba(217, 119, 6, 0.14);
+      --danger: #FB7185;
+      --danger-soft: rgba(225, 29, 72, 0.14);
+      --code-bg: #1E293B;
+      --code-text: #E2E8F0;
+      --mark-bg: #854D0E;
+      --mark-active: #EA580C;
+      --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.35);
+      --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.45);
+
+      --svg-canvas: #0F172A;
+      --svg-node: #111827;
+      --svg-node-highlight: #172554;
+      --svg-border: #334155;
+      --svg-border-strong: #475569;
+      --svg-text: #F1F5F9;
+      --svg-muted: #94A3B8;
+      --svg-accent: #60A5FA;
+      --svg-accent-strong: #93C5FD;
+      --svg-teal: #2DD4BF;
+      --svg-warn: #FBBF24;
+      --svg-head-accent: #1E3A8A;
+      --svg-head-teal: #134E4A;
+      --svg-head-warn: #78350F;
+      --svg-head-muted: #1E293B;
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; font-size: 16px; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+      line-height: 1.76;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .progress-track {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 3px;
+      background: transparent;
+      z-index: 100;
+    }
+    .progress-bar {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--accent), var(--teal));
+      transition: width 0.08s linear;
+    }
+
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 90;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 9px 20px;
+      background: color-mix(in srgb, var(--surface) 88%, transparent);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+    }
+    .topbar-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+    .menu-btn {
+      display: none;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 5px 10px;
+      cursor: pointer;
+      font-size: 13.5px;
+    }
+    .doc-switcher {
+      display: inline-flex;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 2px;
+      gap: 2px;
+    }
+    .switch-pill {
+      text-decoration: none;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text-muted);
+      padding: 4px 10px;
+      border-radius: 7px;
+      white-space: nowrap;
+      transition: background 0.14s, color 0.14s;
+    }
+    .switch-pill:hover { color: var(--text); }
+    .switch-pill.current {
+      background: var(--surface);
+      color: var(--accent);
+      box-shadow: var(--shadow-sm);
+    }
+    .brand-tag {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--teal);
+      background: var(--teal-soft);
+      padding: 2px 9px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+
+    .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      flex-wrap: wrap;
+    }
+    .search-box {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 4px 10px;
+    }
+    .search-box:focus-within {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-soft);
+    }
+    .search-input {
+      border: none;
+      background: transparent;
+      color: var(--text);
+      font-size: 13px;
+      width: 190px;
+      outline: none;
+    }
+    .search-input::placeholder { color: var(--text-muted); }
+    .search-count {
+      font-size: 12px;
+      color: var(--text-muted);
+      white-space: nowrap;
+      min-width: 42px;
+      text-align: right;
+    }
+    .icon-btn {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text-secondary);
+      border-radius: 7px;
+      padding: 4px 9px;
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.15s, color 0.15s;
+    }
+    .icon-btn:hover {
+      background: var(--surface-hover);
+      color: var(--text);
+    }
+    .icon-btn.active-mode {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    .layout {
+      display: grid;
+      grid-template-columns: 300px minmax(0, 1fr);
+      max-width: 1440px;
+      margin: 0 auto;
+    }
+
+    .sidebar {
+      position: sticky;
+      top: 53px;
+      height: calc(100vh - 53px);
+      overflow-y: auto;
+      padding: 20px 16px 40px 20px;
+      border-right: 1px solid var(--border);
+      background: var(--surface-2);
+    }
+    .sidebar-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      color: var(--text-muted);
+      margin-bottom: 12px;
+    }
+    .toc-toggle-all {
+      border: none;
+      background: transparent;
+      color: var(--accent);
+      font-size: 12px;
+      cursor: pointer;
+      padding: 2px 4px;
+    }
+    .toc-group { margin-bottom: 8px; }
+    .toc-link {
+      display: block;
+      text-decoration: none;
+      border-radius: 7px;
+      transition: background 0.12s, color 0.12s;
+      line-height: 1.44;
+    }
+    .toc-l2 {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--text);
+      padding: 6px 10px;
+    }
+    .toc-children {
+      padding-left: 10px;
+      border-left: 1.5px solid var(--border);
+      margin: 2px 0 6px 10px;
+    }
+    .toc-children.collapsed { display: none; }
+    .toc-l3 {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      padding: 4px 9px;
+      margin: 1px 0;
+    }
+    .toc-l4 {
+      font-size: 12px;
+      color: var(--text-muted);
+      padding: 3px 9px 3px 16px;
+      margin: 1px 0;
+    }
+    .toc-link:hover {
+      background: var(--surface-hover);
+      color: var(--text);
+    }
+    .toc-link.active {
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 650;
+    }
+
+    .content-wrap {
+      padding: 32px 44px 88px;
+      min-width: 0;
+    }
+    .doc-article {
+      max-width: 950px;
+      margin: 0 auto;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 44px 52px 60px;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .doc-h1 {
+      font-size: 27px;
+      line-height: 1.32;
+      margin: 0 0 20px;
+      letter-spacing: -0.01em;
+      color: var(--text);
+    }
+    .doc-h2 {
+      font-size: 21.5px;
+      line-height: 1.38;
+      margin: 42px 0 18px;
+      padding-bottom: 10px;
+      border-bottom: 2px solid var(--border);
+      color: var(--text);
+      scroll-margin-top: 74px;
+    }
+    .doc-h3 {
+      font-size: 17.5px;
+      line-height: 1.42;
+      margin: 28px 0 12px;
+      padding-left: 11px;
+      border-left: 3.5px solid var(--accent);
+      color: var(--text);
+      scroll-margin-top: 74px;
+    }
+    .doc-h4 {
+      font-size: 15.4px;
+      line-height: 1.48;
+      margin: 20px 0 8px;
+      color: var(--accent-strong);
+      scroll-margin-top: 74px;
+    }
+    p { margin: 10px 0 14px; color: var(--text-secondary); }
+    strong { color: var(--text); font-weight: 650; }
+    code {
+      font-family: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+      font-size: 0.88em;
+      background: var(--code-bg);
+      color: var(--code-text);
+      padding: 2px 6px;
+      border-radius: 5px;
+      border: 1px solid var(--border);
+    }
+    .section-divider {
+      border: none;
+      border-top: 1px solid var(--border);
+      margin: 32px 0;
+    }
+
+    ul, ol {
+      margin: 8px 0 16px;
+      padding-left: 22px;
+      color: var(--text-secondary);
+    }
+    li { margin: 6px 0; }
+    li.qa-item {
+      margin-top: 14px;
+      padding: 12px 16px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-left: 3.5px solid var(--teal);
+      border-radius: 10px;
+      list-style: none;
+      margin-left: -18px;
+    }
+    li.qa-answer { margin-top: 6px; color: var(--text-secondary); }
+
+    /* Interactive Checkboxes */
+    li.task-li { list-style: none; margin-left: -18px; }
+    .task-label {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 8px 12px;
+      border-radius: 8px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      cursor: pointer;
+    }
+    .task-cb {
+      margin-top: 5px;
+      width: 16px;
+      height: 16px;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+
+    /* Prediction Q-Cards for 面经-Keeper */
+    .pred-qcard {
+      margin: 18px 0 24px;
+      padding: 18px 22px 14px;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-left: 4px solid var(--accent);
+      border-radius: 13px;
+      box-shadow: var(--shadow-sm);
+      transition: border-color 0.15s;
+    }
+    .pred-qcard.mastered {
+      border-left-color: var(--teal);
+      background: color-mix(in srgb, var(--teal-soft) 36%, var(--surface));
+    }
+    .pred-qcard-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 14px;
+      margin-bottom: 10px;
+    }
+    .pred-h4 { margin: 0; font-size: 16px; color: var(--text); }
+    .mastery-btn {
+      flex-shrink: 0;
+      border: 1px solid var(--border-strong);
+      background: var(--surface-2);
+      color: var(--text-muted);
+      border-radius: 999px;
+      padding: 3px 11px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .pred-qcard.mastered .mastery-btn {
+      background: var(--teal);
+      border-color: var(--teal);
+      color: #FFFFFF;
+    }
+    li.followup-point {
+      margin-top: 10px;
+      padding: 9px 13px;
+      background: var(--warn-soft);
+      border-left: 3px solid var(--warn);
+      border-radius: 7px;
+      list-style: none;
+      margin-left: -18px;
+    }
+    .jump-quanjie {
+      display: inline-block;
+      margin-left: 6px;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--accent);
+      text-decoration: none;
+    }
+    .jump-quanjie:hover { text-decoration: underline; }
+
+    /* Blind Self-Test Mode Blur */
+    body.blind-mode li.answer-points > ul,
+    body.blind-mode li.answer-points > ol {
+      filter: blur(6px);
+      user-select: none;
+      cursor: pointer;
+      transition: filter 0.18s ease;
+    }
+    body.blind-mode li.answer-points.revealed > ul,
+    body.blind-mode li.answer-points.revealed > ol,
+    body.blind-mode li.answer-points:hover > ul {
+      filter: none;
+      user-select: auto;
+    }
+
+    /* Status Badges in Matrix */
+    .status-pill {
+      display: inline-block;
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .status-ok { background: var(--teal-soft); color: var(--teal); border: 1px solid color-mix(in srgb, var(--teal) 35%, transparent); }
+    .status-part { background: var(--warn-soft); color: var(--warn); border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); }
+    .status-gap { background: var(--accent-soft); color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); }
+    .status-hot { background: var(--danger-soft); color: var(--danger); border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent); }
+
+    /* Callouts */
+    .note-card {
+      margin: 16px 0 22px;
+      padding: 13px 18px;
+      background: var(--surface-2);
+      border-left: 4px solid var(--text-muted);
+      border-radius: 0 10px 10px 0;
+      color: var(--text-secondary);
+      font-size: 14.5px;
+    }
+    .resume-card {
+      margin: 14px 0 20px;
+      padding: 14px 18px;
+      background: var(--teal-soft);
+      border: 1px solid color-mix(in srgb, var(--teal) 32%, var(--border));
+      border-left: 4px solid var(--teal);
+      border-radius: 10px;
+    }
+    .resume-badge {
+      display: inline-block;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--teal);
+      margin-bottom: 4px;
+    }
+    .resume-body { font-size: 14.5px; color: var(--text); }
+    .oral-card {
+      margin: 14px 0 22px;
+      background: var(--accent-soft);
+      border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--border));
+      border-left: 4px solid var(--accent);
+      border-radius: 12px;
+      padding: 12px 18px 15px;
+    }
+    .oral-inline { margin-top: 10px; }
+    .oral-card-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 6px;
+    }
+    .oral-badge { font-size: 11.5px; font-weight: 700; color: var(--accent); }
+    .copy-btn {
+      border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border));
+      background: var(--surface);
+      color: var(--accent);
+      border-radius: 6px;
+      padding: 2px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .copy-btn:hover { background: var(--accent); color: #FFFFFF; }
+    .oral-body { font-size: 14.8px; color: var(--text); line-height: 1.78; }
+
+    .redline-box {
+      margin: 16px 0 24px;
+      padding: 16px 20px 10px;
+      background: var(--danger-soft);
+      border: 1px solid color-mix(in srgb, var(--danger) 35%, var(--border));
+      border-left: 4.5px solid var(--danger);
+      border-radius: 12px;
+    }
+    .redline-box-header { font-size: 14px; font-weight: 700; color: var(--danger); margin-bottom: 8px; }
+    .redline-list li { margin: 8px 0; color: var(--text); }
+
+    .table-wrap {
+      overflow-x: auto;
+      margin: 16px 0 24px;
+      border: 1px solid var(--border);
+      border-radius: 11px;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 13.6px; line-height: 1.6; }
+    thead th {
+      background: var(--surface-2);
+      color: var(--text);
+      font-weight: 700;
+      padding: 10px 13px;
+      border-bottom: 1.5px solid var(--border-strong);
+      white-space: nowrap;
+    }
+    tbody td {
+      padding: 10px 13px;
+      border-bottom: 1px solid var(--border);
+      color: var(--text-secondary);
+      vertical-align: top;
+    }
+    tbody tr:last-child td { border-bottom: none; }
+    tbody tr:nth-child(even) { background: color-mix(in srgb, var(--surface-2) 45%, transparent); }
+
+    .diagram-card {
+      margin: 20px 0 26px;
+      padding: 16px 16px 12px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+    }
+    .diagram-scroll { overflow-x: auto; }
+    .arch-svg {
+      display: block;
+      width: 100%;
+      min-width: 720px;
+      height: auto;
+      font-family: "Inter", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    .diagram-caption {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-top: 10px;
+      padding: 0 4px;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text-muted);
+    }
+    .mermaid-details summary { cursor: pointer; font-weight: 500; color: var(--accent); user-select: none; }
+    .mermaid-details pre {
+      margin: 8px 0 0;
+      padding: 10px 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 12px;
+      color: var(--text-secondary);
+      overflow-x: auto;
+    }
+
+    .math-block {
+      margin: 12px 0;
+      padding: 10px 18px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      text-align: center;
+      font-family: "Cambria Math", "Times New Roman", Georgia, serif;
+      font-size: 18px;
+      color: var(--text);
+    }
+    .math-inline { font-family: "Cambria Math", "Times New Roman", Georgia, serif; font-size: 1.05em; padding: 0 2px; }
+    .math-op { color: var(--text-muted); }
+
+    mark.search-hit { background: var(--mark-bg); color: var(--text); padding: 1px 2px; border-radius: 3px; }
+    mark.search-hit.current { background: var(--mark-active); color: #FFFFFF; outline: 2px solid var(--mark-active); }
+
+    .back-top {
+      position: fixed;
+      right: 24px;
+      bottom: 24px;
+      z-index: 80;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--text);
+      border-radius: 999px;
+      padding: 8px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      box-shadow: var(--shadow-md);
+      cursor: pointer;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s;
+    }
+    .back-top.visible { opacity: 1; pointer-events: auto; }
+
+    @media (max-width: 1080px) {
+      .layout { grid-template-columns: 1fr; }
+      .menu-btn { display: inline-flex; }
+      .sidebar {
+        position: fixed;
+        top: 53px;
+        left: 0;
+        bottom: 0;
+        width: 292px;
+        z-index: 95;
+        transform: translateX(-102%);
+        transition: transform 0.22s ease;
+        box-shadow: var(--shadow-md);
+      }
+      .sidebar.open { transform: translateX(0); }
+      .content-wrap { padding: 20px 16px 64px; }
+      .doc-article { padding: 26px 20px 40px; }
+      .search-input { width: 125px; }
+      .brand-tag { display: none; }
+    }
+
+    @media print {
+      body { background: #FFFFFF !important; color: #000000 !important; font-size: 11pt; }
+      body.blind-mode li.answer-points > ul { filter: none !important; }
+      .progress-track, .topbar, .sidebar, .back-top, .copy-btn, .mastery-btn, .mermaid-details { display: none !important; }
+      .layout { display: block; }
+      .content-wrap { padding: 0; }
+      .doc-article { border: none; box-shadow: none; padding: 0; max-width: 100%; }
+      .diagram-card, .oral-card, .resume-card, .redline-box, .pred-qcard, .table-wrap, li.qa-item {
+        break-inside: avoid;
+        page-break-inside: avoid;
+      }
+      .arch-svg { min-width: 0; width: 100%; }
+    }
+  </style>
+</head>
+<body data-doc="daoxue">
+  <div class="progress-track"><div class="progress-bar" id="progressBar"></div></div>
+
+  <header class="topbar">
+    <div class="topbar-left">
+      <button type="button" class="menu-btn" id="menuBtn" aria-label="切换目录">☰ 目录</button>
+      <div class="doc-switcher" role="navigation" aria-label="配套文档切换">
+        <a class="switch-pill current" href="./导学-Keeper.html">🧭 导学-Keeper</a><a class="switch-pill" href="./全解-Keeper.html">📘 全解-Keeper</a><a class="switch-pill" href="./面经-Keeper.html">🎯 面经-Keeper</a>
+      </div>
+      <span class="brand-tag" id="subBadge">源码导学 · 必备知识点 0 / 9 项</span>
+    </div>
+    <div class="topbar-right">
+      
+      <div class="search-box">
+        <input type="search" id="searchInput" class="search-input" placeholder="全文检索 (/ 或 Ctrl+K)..." aria-label="全文关键词检索">
+        <span class="search-count" id="searchCount"></span>
+        <button type="button" class="icon-btn" id="prevHitBtn" title="上一个匹配 (Shift+Enter)">▲</button>
+        <button type="button" class="icon-btn" id="nextHitBtn" title="下一个匹配 (Enter)">▼</button>
+      </div>
+      <button type="button" class="icon-btn" id="themeBtn" title="切换亮色 / 暗色护眼主题">🌙 暗色</button>
+      <button type="button" class="icon-btn" id="printBtn" title="打印或导出 PDF">🖨️ 打印/PDF</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside class="sidebar" id="sidebar" aria-label="章节导航">
+      <div class="sidebar-header">
+        <span>导学章节导航</span>
+        <button type="button" class="toc-toggle-all" id="tocToggleBtn">折叠子项</button>
+      </div>
+      <nav id="tocNav">
+<div class="toc-group">
+<a class="toc-link toc-l2" href="#sec-2" data-target="sec-2">1. 前置知识（面试高频标注）</a>
+</div>
+<div class="toc-group">
+<a class="toc-link toc-l2" href="#sec-3" data-target="sec-3">2. 重点亮点与学习顺序（先看这个）</a>
+</div>
+<div class="toc-group">
+<a class="toc-link toc-l2" href="#sec-4" data-target="sec-4">3. 必备知识点</a>
+</div>
+<div class="toc-group">
+<a class="toc-link toc-l2" href="#sec-5" data-target="sec-5">4. 推荐阅读（结合仓库）</a>
+</div>
+<div class="toc-group">
+<a class="toc-link toc-l2" href="#sec-6" data-target="sec-6">5. 自学提醒</a>
+</div>
+<div class="toc-group">
+<a class="toc-link toc-l2" href="#sec-7" data-target="sec-7">6. 项目技术定位</a>
+</div>
+<div class="toc-group">
+<a class="toc-link toc-l2" href="#sec-8" data-target="sec-8">7. 核心原理解析</a>
+<div class="toc-children">
+<a class="toc-link toc-l3" href="#sec-9" data-target="sec-9">原理 1：多 Agent 动态编排与容错直通</a>
+<a class="toc-link toc-l3" href="#sec-10" data-target="sec-10">原理 2：长程上下文连续性、约束消解与前缀缓存稳定</a>
+<a class="toc-link toc-l3" href="#sec-11" data-target="sec-11">原理 3：隔离代码修复、干净基线独立验收与环境反馈纠错</a>
+<a class="toc-link toc-l3" href="#sec-12" data-target="sec-12">原理 4：读写副作用并发契约与运行时异常熔断</a>
+<a class="toc-link toc-l3" href="#sec-13" data-target="sec-13">原理 5：受控多臂离线评测与质量前置防刷榜门禁</a>
+</div>
+</div>
+<div class="toc-group">
+<a class="toc-link toc-l2" href="#sec-14" data-target="sec-14">8. 关键设计决策</a>
+</div>
+<div class="toc-group">
+<a class="toc-link toc-l2" href="#sec-15" data-target="sec-15">9. 量化与验证（含待测，建议）</a>
+<div class="toc-children">
+<a class="toc-link toc-l3" href="#sec-16" data-target="sec-16">已完成的本地离线验证（均有脚本与可复现报告）</a>
+<a class="toc-link toc-l3" href="#sec-17" data-target="sec-17">尚未实测与建议补充的验证项（待测）</a>
+</div>
+</div>
+      </nav>
+    </aside>
+
+    <div class="content-wrap">
+      <main class="doc-article" id="docMain">
+<h1 id="sec-1" class="doc-h1">导学-Keeper</h1>
+<blockquote class="note-card">本导学基于本地仓库 <code>c:\study\keeper</code> 当前实现整理（最新提交 <code>00fbc96</code>）。结合你已熟悉单 Agent 底座（主循环、上下文引擎、工具体系、缓存与追踪）的前提，本导学重点聚焦 <strong>事件驱动多 Agent 编排层、隔离代码修复与独立验收、异常治理与端到端四臂评测</strong>，帮你用最短时间打通“读懂源码 → 讲透架构 → 抗住深挖”。</blockquote>
+<hr class="section-divider">
+<h2 id="sec-2" class="doc-h2">1. 前置知识（面试高频标注）</h2>
+<div class="table-wrap"><table><thead><tr><th style="text-align:left">知识点</th><th style="text-align:left">为何需要</th><th style="text-align:left">在本项目中的位置</th><th style="text-align:center">高频度</th></tr></thead><tbody><tr><td style="text-align:left">Python <code>asyncio</code> 事件循环与任务取消</td><td style="text-align:left">理解非阻塞事件总线、按话题分片互斥锁、前后台双并发池以及外部取消信号传播</td><td style="text-align:left"><code>keeper/orchestrator/pipeline/bus.py</code>、<code>keeper/spine/scheduler.py</code>、<code>keeper/orchestrator/worker/pool.py</code></td><td style="text-align:center"><span class="status-pill status-hot">极高</span></td></tr><tr><td style="text-align:left">多 Agent 编排模式（Orchestrator–Worker）</td><td style="text-align:left">解释为什么对外表现单入口、对内必须按任务隔离执行会话与工具权限，以及如何降低路由开销</td><td style="text-align:left"><code>keeper/orchestrator/router.py</code>、<code>keeper/orchestrator/pipeline/bus.py</code></td><td style="text-align:center"><span class="status-pill status-hot">极高</span></td></tr><tr><td style="text-align:left">上下文工程与 Prompt Cache 前缀稳定性</td><td style="text-align:left">解释两阶段组装如何避免缓存失效、如何在 Token 预算裁剪时保持工具调用链成对完整，以及如何处理多轮改口撤销</td><td style="text-align:left"><code>keeper/context_engine/assembler.py</code>、<code>keeper/orchestrator/worker/context.py</code>、<code>keeper/token_wise/cache_optimizer.py</code></td><td style="text-align:center"><span class="status-pill status-hot">极高</span></td></tr><tr><td style="text-align:left">Git Worktree 与补丁重放隔离</td><td style="text-align:left">解释并发代码修复如何做到互不串写，以及为什么必须在干净基线独立重放补丁回归验证以阻断模型自验收假阳性</td><td style="text-align:left"><code>keeper/orchestrator/worker/worktree_isolation.py</code>、<code>keeper/orchestrator/worker/pool.py</code></td><td style="text-align:center"><span class="status-pill status-hot">极高</span></td></tr><tr><td style="text-align:left">SQLite WAL 事务与状态机持久化</td><td style="text-align:left">理解存算分离、原子事件落盘、崩溃重启后的在途工单恢复与幂等防重放</td><td style="text-align:left"><code>keeper/orchestrator/store.py</code>、<code>keeper/orchestrator/watchdog.py</code></td><td style="text-align:center"><span class="status-pill status-ok">高</span></td></tr><tr><td style="text-align:left">Function Calling / MCP 协议与工具副作用契约</td><td style="text-align:left">理解外部工具如何接入、如何按读写副作用分级执行并行读与串行写，以及工具过多时的按需披露</td><td style="text-align:left"><code>keeper/agent/tools/execution.py</code>、<code>keeper/agent/tools/mcp.py</code>、<code>keeper/agent/tools/tool_search.py</code></td><td style="text-align:center"><span class="status-pill status-ok">高</span></td></tr><tr><td style="text-align:left">Agent Evaluation Harness（受控离线对照评测）</td><td style="text-align:left">解释如何用冻结配置、同负载四臂对照与质量前置门禁衡量架构收益，而非凭体感调优</td><td style="text-align:left"><code>benchmarks/keeperbench/packs/orchestrator/e2e_comparison.py</code>、<code>benchmarks/keeperbench/claims.py</code></td><td style="text-align:center"><span class="status-pill status-ok">高</span></td></tr><tr><td style="text-align:left">Webhook 签名校验与 RBAC 策略门禁</td><td style="text-align:left">理解多源外部事件接入的安全边界、防自回声、防提示词注入隔离与观察/自动模式切换</td><td style="text-align:left"><code>keeper/orchestrator/forge/webhook_server.py</code>、<code>keeper/orchestrator/pipeline/admission.py</code>、<code>keeper/orchestrator/pipeline/policy.py</code></td><td style="text-align:center"><span class="status-pill status-gap">中高</span></td></tr></tbody></table></div>
+<hr class="section-divider">
+<h2 id="sec-3" class="doc-h2">2. 重点亮点与学习顺序（先看这个）</h2>
+<div class="table-wrap"><table><thead><tr><th style="text-align:left">亮点标题</th><th style="text-align:left">为什么重要</th><th style="text-align:left">通用技术关键词</th><th style="text-align:left">先看哪些文件</th><th style="text-align:center">建议学习顺序</th></tr></thead><tbody><tr><td style="text-align:left">多 Agent 动态编排与容错直通</td><td style="text-align:left">解决单会话多任务串扰与逐条路由高开销的双重矛盾，是整个项目最核心的架构辨识度</td><td style="text-align:left">事件总线、主从编排、订阅直通、突发微批合并、单次退回重路由、跨渠道续接</td><td style="text-align:left"><code>keeper/orchestrator/service.py</code>、<code>keeper/orchestrator/pipeline/bus.py</code>、<code>keeper/orchestrator/router.py</code></td><td style="text-align:center">1</td></tr><tr><td style="text-align:left">长程上下文连续性与前缀缓存优化</td><td style="text-align:left">解决多轮执行中的早期约束遗忘、用户中途改口冲突、末轮并发追问丢失与缓存抖动</td><td style="text-align:left">两阶段上下文组装、工具调用链完整裁剪、有效约束状态账本、滚动断点 Prompt Cache</td><td style="text-align:left"><code>keeper/orchestrator/worker/context.py</code>、<code>keeper/agent/loop/main.py</code>、<code>keeper/context_engine/assembler.py</code>、<code>keeper/token_wise/cache_optimizer.py</code></td><td style="text-align:center">2</td></tr><tr><td style="text-align:left">沙箱代码修复与独立回归验收闭环</td><td style="text-align:left">解决代码 Agent 自验收假阳性与并发写冲突，并用失败日志环境反馈驱动多轮迭代修复</td><td style="text-align:left">Git Worktree 双隔离、干净基线补丁重放、环境反馈迭代修复、补丁摘要校验、人工审批交付</td><td style="text-align:left"><code>keeper/orchestrator/worker/worktree_isolation.py</code>、<code>keeper/orchestrator/worker/pool.py</code></td><td style="text-align:center">3</td></tr><tr><td style="text-align:left">运行时并发治理与目标偏离熔断</td><td style="text-align:left">解决单轮多工具写冲突、长短任务互相阻塞，以及 Agent 陷入死循环、越界修改或进程崩溃</td><td style="text-align:left">读写副作用分级并发、前后台双并发池、SQLite WAL、外部 Watchdog 六类熔断、崩溃恢复</td><td style="text-align:left"><code>keeper/agent/tools/execution.py</code>、<code>keeper/orchestrator/watchdog.py</code>、<code>keeper/orchestrator/store.py</code></td><td style="text-align:center">4</td></tr><tr><td style="text-align:left">受控多臂评测与全链路可观测</td><td style="text-align:left">证明架构改动不是“拍脑袋”，而是有同负载对照、质量前置防刷榜门禁和低开销追踪支撑</td><td style="text-align:left">Evaluation Harness、冻结实验清单、四臂六场景同负载对照、质量前置门禁、全链路 Tracing</td><td style="text-align:left"><code>benchmarks/keeperbench/packs/orchestrator/e2e_comparison.py</code>、<code>benchmarks/keeperbench/packs/orchestrator/experiments.py</code>、<code>benchmarks/keeperbench/claims.py</code></td><td style="text-align:center">5</td></tr></tbody></table></div>
+<hr class="section-divider">
+<h2 id="sec-4" class="doc-h2">3. 必备知识点</h2>
+<ul>
+<li class="task-li"><label class="task-label"><input type="checkbox" class="task-cb" data-cb-id="daoxue-cb-1"><span><strong>总装配与全链路走向</strong>：能画出“飞书/Webhook 接入 → 幂等去重 → 准入与 RBAC 策略门禁 → 订阅直通或批处理路由 → Worker 隔离执行 → 独立 Verifier 验收 → 人工审批交付”的完整数据流与状态流转。</span></label></li>
+<li class="task-li"><label class="task-label"><input type="checkbox" class="task-cb" data-cb-id="daoxue-cb-2"><span><strong>单入口与多 Agent 的关系</strong>：能清晰解释“对外单入口认知减负 + 对内隔离会话与权限分离”，以及单会话 Agent 在交错事件下为何大面积失效。</span></label></li>
+<li class="task-li"><label class="task-label"><input type="checkbox" class="task-cb" data-cb-id="daoxue-cb-3"><span><strong>幂等锁与并发竞态</strong>：能说清为什么幂等去重必须在 <code>thread_key</code> 分片锁之外（防止 Webhook 重试被在途路由阻塞超时），而新事件归属必须在锁内串行。</span></label></li>
+<li class="task-li"><label class="task-label"><input type="checkbox" class="task-cb" data-cb-id="daoxue-cb-4"><span><strong>订阅直通与防乒乓循环</strong>：能讲透同话题追问如何绕过路由层直达原 Worker、超范围插话如何经工具交还总线重鉴权，以及单事件最多退回 1 次的防死循环硬约束。</span></label></li>
+<li class="task-li"><label class="task-label"><input type="checkbox" class="task-cb" data-cb-id="daoxue-cb-5"><span><strong>长程需求连续性三大隐患</strong>：能讲清为什么此前会出现“第三轮忘目标”“末轮吞追问”“长草稿截断”，以及分别对应哪三层防线（首条用户消息落盘 + 有效约束账本 + 末轮 <code>drain</code> 双重清点 + 版本化全文成果库）。</span></label></li>
+<li class="task-li"><label class="task-label"><input type="checkbox" class="task-cb" data-cb-id="daoxue-cb-6"><span><strong>修复与验收分离闭环</strong>：能讲透为什么不能信任修复 Worker 自报测试通过，独立干净基线重放补丁的流程，以及验收失败后如何构造 <code>VERIFIER_FEEDBACK</code> 驱动原 Worker 下一轮修复。</span></label></li>
+<li class="task-li"><label class="task-label"><input type="checkbox" class="task-cb" data-cb-id="daoxue-cb-7"><span><strong>六类熔断与崩溃恢复</strong>：能背出 Watchdog 监控的三类运行故障（心跳超时、连续同错、费用超限）与三类目标偏离（动作循环震荡、越界文件修改、验收停滞），以及重启恢复如何做到 0 丢失、不重复派发。</span></label></li>
+<li class="task-li"><label class="task-label"><input type="checkbox" class="task-cb" data-cb-id="daoxue-cb-8"><span><strong>读写副作用并发契约</strong>：能解释 <code>READ / WRITE / EXECUTE / EXTERNAL</code> 分类如何实现纯读并发扇出且结果保序、写入串行屏障及失败级联取消。</span></label></li>
+<li class="task-li"><label class="task-label"><input type="checkbox" class="task-cb" data-cb-id="daoxue-cb-9"><span><strong>评测口径与证据边界</strong>：能准确说出四臂对照的 4 个臂、6 个场景与关键指标，并主动界定“离线脚本化模型验证控制流与架构收益，不等同于线上生产 SLA”。</span></label></li>
+</ul>
+<hr class="section-divider">
+<h2 id="sec-5" class="doc-h2">4. 推荐阅读（结合仓库）</h2>
+<div class="table-wrap"><table><thead><tr><th style="text-align:left">主题</th><th style="text-align:left">通用技术点</th><th style="text-align:left">建议阅读位置</th><th style="text-align:center">预计时间</th><th style="text-align:left">读完能回答什么</th></tr></thead><tbody><tr><td style="text-align:left">系统总装配入口</td><td style="text-align:left">依赖注入、生命周期管理、Webhook 与后台任务启停</td><td style="text-align:left"><code>keeper/orchestrator/service.py</code></td><td style="text-align:center">20 分钟</td><td style="text-align:left">整个守护进程启动后有哪些常驻协程？外部事件和 CLI 控制指令如何汇入同一执行闭环？</td></tr><tr><td style="text-align:left">准入、策略门禁与事件总线</td><td style="text-align:left">幂等去重、防自回声、RBAC 鉴权、分片锁、微批合并、单次退回重路由</td><td style="text-align:left"><code>keeper/orchestrator/pipeline/admission.py</code>、<code>keeper/orchestrator/pipeline/policy.py</code>、<code>keeper/orchestrator/pipeline/bus.py</code></td><td style="text-align:center">40 分钟</td><td style="text-align:left">为什么重试 Webhook 不会阻塞健康检查？突发 14 条消息怎么合并成 1 次路由？退回机制如何防止乒乓循环？</td></tr><tr><td style="text-align:left">只读协调层与跨来源关联</td><td style="text-align:left">工具权限隔离、全局工单摘要、批处理路由、跨渠道授权附着与审批交付</td><td style="text-align:left"><code>keeper/orchestrator/router.py</code></td><td style="text-align:center">35 分钟</td><td style="text-align:left">Router 为什么不持有写文件/Shell 工具？GitHub 维护者评论如何安全续接飞书里创建的工单并继承约束？</td></tr><tr><td style="text-align:left">有效约束账本与执行池闭环</td><td style="text-align:left">状态账本工具、末轮追问防丢、版本化长成果、纯确认静默与验证反馈重试</td><td style="text-align:left"><code>keeper/orchestrator/worker/context.py</code>、<code>keeper/orchestrator/worker/pool.py</code>、<code>keeper/agent/loop/main.py</code></td><td style="text-align:center">50 分钟</td><td style="text-align:left">用户中途改口撤销旧约束后 Worker 怎么知道以哪条为准？末轮并发追问为什么不会丢？验收失败日志怎么反馈回 Worker？</td></tr><tr><td style="text-align:left">双工作树隔离与独立验收</td><td style="text-align:left">Git Worktree 生命周期、补丁提取与摘要校验、干净基线测试执行与清理</td><td style="text-align:left"><code>keeper/orchestrator/worker/worktree_isolation.py</code></td><td style="text-align:center">25 分钟</td><td style="text-align:left">6 路并发修码如何互不串写？为什么必须从基准提交新建干净目录重放补丁？临时目录失败时如何防残留？</td></tr><tr><td style="text-align:left">外部监工与存算分离恢复</td><td style="text-align:left">心跳上报、六类熔断判定、SQLite WAL 事务与重启恢复</td><td style="text-align:left"><code>keeper/orchestrator/watchdog.py</code>、<code>keeper/orchestrator/store.py</code></td><td style="text-align:center">35 分钟</td><td style="text-align:left">Watchdog 如何区分正常多步思考与动作循环震荡/验收停滞？进程崩溃重启后在途工单如何无重复恢复？</td></tr><tr><td style="text-align:left">底座衔接（复习抽查）</td><td style="text-align:left">两阶段上下文组装、四断点滚动缓存、工具副作用并发契约与 MCP 适配</td><td style="text-align:left"><code>keeper/context_engine/assembler.py</code>、<code>keeper/token_wise/cache_optimizer.py</code>、<code>keeper/agent/tools/execution.py</code>、<code>keeper/agent/tools/mcp.py</code></td><td style="text-align:center">30 分钟</td><td style="text-align:left">Prompt Cache 为什么选这 4 个断点？工具裁剪怎么不破坏调用配对？MCP 取消异常泄漏怎么防？</td></tr><tr><td style="text-align:left">四臂对照与评测门禁</td><td style="text-align:left">冻结清单、同负载事件重放、四臂对比逻辑、质量前置防刷榜门禁</td><td style="text-align:left"><code>benchmarks/keeperbench/packs/orchestrator/e2e_comparison.py</code>、<code>benchmarks/keeperbench/packs/orchestrator/experiments.py</code>、<code>benchmarks/keeperbench/claims.py</code>、<code>benchmarks/keeperbench/README.md</code></td><td style="text-align:center">40 分钟</td><td style="text-align:left">四臂对比如何保证公平？为什么能拦住省 92.9% Token 却掉点的改动？离线评测的边界是什么？</td></tr></tbody></table></div>
+<hr class="section-divider">
+<h2 id="sec-6" class="doc-h2">5. 自学提醒</h2>
+<p>若某文件或原理看不懂，请继续追问 AI；本技能负责给学习路径与题目，不提供逐行讲解。</p>
+<hr class="section-divider">
+<h2 id="sec-7" class="doc-h2">6. 项目技术定位</h2>
+<p><strong>后端 / AI（交叉方向，偏 Agent Runtime &amp; Harness 工程）</strong>：项目本质是用后端系统工程方法（异步事件总线、状态机持久化、并发隔离、熔断恢复、受控实验评测）把概率型大模型约束为可审计、可恢复、可验证的常驻多 Agent 研发维护系统。</p>
+<hr class="section-divider">
+<h2 id="sec-8" class="doc-h2">7. 核心原理解析</h2>
+<h3 id="sec-9" class="doc-h3">原理 1：多 Agent 动态编排与容错直通</h3>
+<ul>
+<li><strong>问题</strong>：单会话 Agent 同时处理多个群聊与仓库事件时，不同任务的日志与上下文互相污染且工具权限耦合；而传统双层架构若每条追问都重新经过协调模型，会产生高昂的重复路由成本与延迟。</li>
+<li><strong>机制</strong>：拆分只读协调层（仅负责分流、跨任务关联与审批交付，隔离写与命令执行权限）与按任务隔离会话的后台执行层；活跃话题建立持久化订阅使同线程追问直通原 Worker，突发同权限请求按时间窗微批合并；当直通 Worker 识别到超范围新话题时，通过专用工具交还事件总线重新鉴权路由，并以单事件最多退回 1 次阻断乒乓循环。</li>
+<li><strong>在本项目中的落点</strong>：<code>keeper/orchestrator/pipeline/bus.py</code>（<code>EventBus.publish</code>、<code>_collect_batch</code>、<code>republish_returned_event</code>）、<code>keeper/orchestrator/router.py</code>（<code>OrchestratorRouter.handle_event_batch</code>、<code>link_ticket_context</code>）与 <code>keeper/orchestrator/worker/context.py</code>（<code>ReturnEventTool</code>）。</li>
+</ul>
+<h3 id="sec-10" class="doc-h3">原理 2：长程上下文连续性、约束消解与前缀缓存稳定</h3>
+<ul>
+<li><strong>问题</strong>：多轮长链路执行中，早期约束容易在历史裁剪或工具输出膨胀中被挤出窗口，用户中途改口或撤销需求会与历史轨迹冲突，末轮推理期间到达的新追问还可能因竞态被丢弃；同时动态改动前序消息或工具列表会反复击穿 Prompt Cache。</li>
+<li><strong>机制</strong>：采用两阶段上下文组装——先并行构建稳定的系统与工具前缀，再按剩余 Token 预算裁剪历史并保持 <code>tool_call / tool_result</code> 成对完整；在任务层维护独立事件与有效约束状态（区分初始目标、有效决定、已撤销项与待处理追问），并在主循环退出前与结单前执行双重未读追问清点；对超过摘要长度的草稿与补丁按版本无损落库；结合四断点滚动尾部缓存策略最大化前缀复用。</li>
+<li><strong>在本项目中的落点</strong>：<code>keeper/context_engine/assembler.py</code>、<code>keeper/token_wise/cache_optimizer.py</code>、<code>keeper/orchestrator/worker/context.py</code>（<code>TicketContextTool</code>）、<code>keeper/agent/loop/main.py</code> 与 <code>keeper/orchestrator/store.py</code>（<code>ticket_events</code>、<code>ticket_artifacts</code>）。</li>
+</ul>
+<h3 id="sec-11" class="doc-h3">原理 3：隔离代码修复、干净基线独立验收与环境反馈纠错</h3>
+<ul>
+<li><strong>问题</strong>：代码 Agent 在同一工作目录并发修复会互相覆盖修改，且模型在修复目录自跑测试存在“删改断言、依赖未提交脏环境”的自验收假阳性风险。</li>
+<li><strong>机制</strong>：每张代码修复工单基于固定基准提交创建独立 Git Worktree 执行修改；修改结束后提取补丁与 SHA-256 摘要，再从同一基准提交另起干净临时 Worktree 重放补丁并运行配置好的验收命令；若验证失败且未达重试上限，将失败退出码与日志摘录作为环境反馈事件写回原 Worker 驱动下一轮修复；通过验收后默认停在待审批态，审批交付时再次校验补丁摘要一致性。</li>
+<li><strong>在本项目中的落点</strong>：<code>keeper/orchestrator/worker/worktree_isolation.py</code>（<code>TicketWorktreeManager.prepare_repair_worktree</code>、<code>verify_in_clean_worktree</code>）与 <code>keeper/orchestrator/worker/pool.py</code>（<code>_verify</code>、<code>_finish_verification</code>）。</li>
+</ul>
+<h3 id="sec-12" class="doc-h3">原理 4：读写副作用并发契约与运行时异常熔断</h3>
+<ul>
+<li><strong>问题</strong>：单轮多工具调用若盲目并行会引发文件写冲突与外部副作用交错，全部串行又拉长推理耗时；同时长耗时后台修复与前台即时问答抢占资源，且无人值守运行容易出现心跳卡死、动作循环振荡、越界改文件或进程崩溃丢任务。</li>
+<li><strong>机制</strong>：在工具层声明读写副作用属性与并发安全契约，仅对纯读调用做并发扇出（保序归并、失败统一取消），对写与命令执行加串行屏障；在调度层划分会话级串行队列与前后台双并发池；在存储与监工层用 SQLite WAL 持久化工单与心跳，外部异步 Watchdog 周期巡检心跳超时、连续同错、费用超限及动作循环/越界修改/验收停滞三类目标偏离并触发硬熔断，进程重启时扫描未终态工单无重复恢复。</li>
+<li><strong>在本项目中的落点</strong>：<code>keeper/agent/tools/execution.py</code>、<code>keeper/spine/scheduler.py</code>、<code>keeper/orchestrator/watchdog.py</code>（<code>_check_goal_drift</code>、<code>recover_on_startup</code>）与 <code>keeper/orchestrator/store.py</code>。</li>
+</ul>
+<h3 id="sec-13" class="doc-h3">原理 5：受控多臂离线评测与质量前置防刷榜门禁</h3>
+<ul>
+<li><strong>问题</strong>：仅靠少量手工问答或单一 Token 指标评估 Agent，容易误把“省了 Token 却降低任务通过率”的改动当成优化，也难以剥离路由、上下文与护栏各自带来的真实架构收益。</li>
+<li><strong>机制</strong>：建立冻结配置的 Evaluation Harness，运行前锁定实验清单摘要；在编排层设计四臂六场景同负载对照（同一 Git 快照与完全一致的 37 条交错事件流，校验入库事件摘要一致），联合评估任务通过率、最新要求符合率、错派恢复率、末轮保留率、长成果完整率以及路由调用/模拟 Token/单任务打扰成本；在声明门禁层将实验完整性、测量有效性与正向宣称资格分离，要求效率优化必须满足任务质量不劣化的前提条件。</li>
+<li><strong>在本项目中的落点</strong>：<code>benchmarks/keeperbench/packs/orchestrator/e2e_comparison.py</code>、<code>benchmarks/keeperbench/packs/orchestrator/experiments.py</code>、<code>benchmarks/keeperbench/claims.py</code>、<code>benchmarks/keeperbench/scorecard.py</code> 与 <code>keeper/tracing/</code>。</li>
+</ul>
+<hr class="section-divider">
+<h2 id="sec-14" class="doc-h2">8. 关键设计决策</h2>
+<div class="table-wrap"><table><thead><tr><th style="text-align:left">决策主题</th><th style="text-align:left">备选方案</th><th style="text-align:left">最终取舍</th><th style="text-align:left">潜在风险</th><th style="text-align:left">验证方式</th></tr></thead><tbody><tr><td style="text-align:left">状态存储选型：SQLite WAL vs Redis + PostgreSQL</td><td style="text-align:left">直接引入 Redis Streams + PostgreSQL 做分布式队列与状态存储</td><td style="text-align:left">面向单仓轻量自托管定位，选用 <code>asyncio + SQLite WAL</code> 实现零外部依赖与事件/工单/约束/成果同库强一致事务</td><td style="text-align:left">单机部署上限受限于单进程写入吞吐，不支持多实例横向扩展</td><td style="text-align:left">通过 2,000 事件压测与 5/5 崩溃重启恢复实验验证单机可靠性；多租户 SaaS 演进路径清晰可迁至 Redis + PG</td></tr><tr><td style="text-align:left">同话题追问路由：全量走 Router vs 订阅直通 + 单次退回</td><td style="text-align:left">每条群消息都交由 Router 模型重新判断归属</td><td style="text-align:left">已订阅话题直通原 Worker，发现超范围新话题由 Worker 调用退回工具交还总线重鉴权，且每条事件硬限退回 1 次</td><td style="text-align:left">Worker 误判超范围会导致额外 1 次路由延迟；若不设上限可能与 Router 形成乒乓死循环</td><td style="text-align:left">四臂对照验证：Router 调用由 35 降至 10 次（-71.4%），错派恢复率 100%，单测覆盖退回上限防循环</td></tr><tr><td style="text-align:left">幂等去重与话题锁的先后顺序</td><td style="text-align:left">将幂等入库放在按 <code>thread_key</code> 分片的互斥锁内部</td><td style="text-align:left">将幂等去重提至分片锁外部，仅对真正的新事件按 <code>thread_key</code> 加锁串行归属</td><td style="text-align:left">极短时间内同一事件并发到达需依赖数据库唯一键约束兜底原子性</td><td style="text-align:left"><code>test_in_flight_delivery_does_not_block_health_or_route_a_retry</code> 回归验证：在途路由期间重试请求毫秒级返回重复不超时</td></tr><tr><td style="text-align:left">代码验收策略：Worker 自测通过即交付 vs 干净基线 Worktree 重放验收</td><td style="text-align:left">信任 Worker 在修复目录执行 <code>pytest</code> 的返回结果直接生成 PR</td><td style="text-align:left">强制提取补丁并在干净临时 Worktree 重放后重跑验收命令，且默认需人工审批后才远端交付</td><td style="text-align:left">每次验收多一次 Worktree 创建与全量单测时间开销</td><td style="text-align:left">6 路并发修码实验：成功拦截 2 个错误补丁与 1 个空补丁，假阳性拦截率 100%，0 工作区串写与残留</td></tr><tr><td style="text-align:left">目标偏离检测：每步调 LLM 裁判 vs 确定性规则 + 可插拔评估钩子</td><td style="text-align:left">每轮心跳都额外调用独立裁判模型判断是否偏离目标</td><td style="text-align:left">默认采用零额外模型开销的确定性检测（越界路径、动作循环重复计数、验收停滞计数），同时预留可插拔异步 <code>drift_evaluator</code> 钩子</td><td style="text-align:left">语义隐蔽偏离（未触发路径越界或完全相同动作循环）在默认模式下覆盖有限</td><td style="text-align:left"><code>test_orchestrator_drift_and_batching.py</code> 与四臂对照验证确定性拦截 100%，并测试了自定义异步钩子生效</td></tr></tbody></table></div>
+<hr class="section-divider">
+<h2 id="sec-15" class="doc-h2">9. 量化与验证（含待测，建议）</h2>
+<h3 id="sec-16" class="doc-h3">已完成的本地离线验证（均有脚本与可复现报告）</h3>
+<ul>
+<li><strong>单元测试与集成回归</strong>：宿主机 <code>pytest</code> 覆盖编排、主循环、CLI、调度、成本、追踪与评测共 <strong>532 项测试全部通过</strong>，<code>ruff check .</code> 全仓 0 告警。</li>
+<li><strong>编排四项专项基准</strong>（<code>python -m benchmarks.keeperbench.packs.orchestrator.experiments --output .keeper/evidence/keeperbench-orchestrator/report.json</code>）：<ul>
+<li>准入与策略：2,000 次投递（200 重复），重复丢弃、自回声拦截、越权拒绝均 <strong>100%</strong>，<code>observe</code> 模式 0 误触发且 800/800 审计留痕；</li>
+<li>订阅直通对照：20 话题 × 6 轮，Router 调用由 <strong>120 降至 20（-83.33%）</strong>，模拟分发耗时降 <strong>68.17%</strong>；</li>
+<li>多工作树隔离与验收：6 路并发修码（真实 Git + <code>unittest</code>），3 就绪、2 验收失败、1 阻塞，假阳性拦截 <strong>100%</strong>、0 串写、0 残留；</li>
+<li>Watchdog 熔断与恢复：三类故障注入命中率 <strong>100%</strong>，模拟崩溃重启恢复 <strong>5/5</strong> 在途工单（0 丢失）。</li>
+</ul></li>
+<li><strong>四臂六场景端到端同负载对照</strong>（<code>python -m benchmarks.keeperbench.packs.orchestrator.e2e_comparison --output .keeper/evidence/keeperbench-orchestrator/e2e-comparison.json</code>）：<ul>
+<li>统一 37 条交错事件、同一 Git 快照与 1,224 字符完整交付正文：单会话 Agent <strong>1/6</strong>、双层无直通 <strong>5/6</strong>、模拟旧版直通 <strong>1/6</strong>、完整版 Keeper <strong>6/6</strong>；</li>
+<li>完整版相较双层无直通：Router 调用 <strong>35 → 10（-71.43%）</strong>、每成功任务人工打扰 <strong>10.60 → 4.67（-55.97%）</strong>、模拟 Token <strong>122,622 → 94,016（-23.33%）</strong>，突发 14 条消息合并为 1 次路由，纯确认 0 通知。</li>
+</ul></li>
+<li><strong>底层运行时与成本微基准（来自同仓库既有评测 Pack 口径）</strong>：<ul>
+<li>8 路并发纯读工具中位耗时 <strong>185.31ms → 51.50ms（-72.2%）</strong>；</li>
+<li>稳定前缀 Prompt Cache 使单次验收成功任务估算成本下降 <strong>72.08%</strong>；</li>
+<li>开启全链路 Tracing 的 P95 额外开销为 <strong>2.25ms</strong>。</li>
+</ul></li>
+</ul>
+<h3 id="sec-17" class="doc-h3">尚未实测与建议补充的验证项（<code>待测</code>）</h3>
+<ul>
+<li><strong>真实大模型端到端四臂对照（<code>待测</code>）</strong>：当前四臂六场景基准使用脚本化模型与本地 Forge 替身（报告中明确标注 <code>positive_claim_eligible = false</code>），建议在具备 API 预算时，选取真实开源仓库 10–20 个历史可复现 Issue，固定同一真实模型跑一次真实端到端修码通过率与平均修复耗时对照。</li>
+<li><strong>真实群聊与仓库 Webhook 联调录屏/日志留档（<code>待测</code>）</strong>：建议在个人测试仓库与飞书测试群跑通 1 条“群聊提报 → 中途改口 → 独立验收 → 审批创建真实 PR/Issue”的完整链路，并导出 1 份脱敏 Tracing 截图作为面试现场展示证据。</li>
+<li><strong>多实例高并发压测与 SQLite 写锁拐点测试（<code>待测</code>）</strong>：建议补充单机 SQLite WAL 在 20 / 50 / 100 并发写入下的锁等待 P95 曲线，用于在面试被问及“什么时候必须迁移到 PostgreSQL + Redis”时给出精确的容量拐点数据。</li>
+</ul>
+      </main>
+    </div>
+  </div>
+
+  <button type="button" class="back-top" id="backTopBtn">↑ 顶部</button>
+
+  <script>
+    (function () {
+      const root = document.documentElement;
+      const themeBtn = document.getElementById("themeBtn");
+      const printBtn = document.getElementById("printBtn");
+      const menuBtn = document.getElementById("menuBtn");
+      const sidebar = document.getElementById("sidebar");
+      const tocToggleBtn = document.getElementById("tocToggleBtn");
+      const progressBar = document.getElementById("progressBar");
+      const backTopBtn = document.getElementById("backTopBtn");
+      const docMain = document.getElementById("docMain");
+
+      /* 1. Theme Persistence */
+      function applyTheme(theme) {
+        root.setAttribute("data-theme", theme);
+        themeBtn.textContent = theme === "dark" ? "☀️ 亮色" : "🌙 暗色";
+        try { localStorage.setItem("keeper-doc-theme", theme); } catch (e) {}
+      }
+      let savedTheme = null;
+      try { savedTheme = localStorage.getItem("keeper-doc-theme"); } catch (e) {}
+      if (savedTheme === "dark" || savedTheme === "light") {
+        applyTheme(savedTheme);
+      } else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) {
+        applyTheme("dark");
+      }
+      themeBtn.addEventListener("click", function () {
+        applyTheme(root.getAttribute("data-theme") === "dark" ? "light" : "dark");
+      });
+      printBtn.addEventListener("click", function () { window.print(); });
+
+      /* 2. Mobile Sidebar & Sub-TOC Collapse */
+      menuBtn.addEventListener("click", function () { sidebar.classList.toggle("open"); });
+      let subCollapsed = false;
+      tocToggleBtn.addEventListener("click", function () {
+        subCollapsed = !subCollapsed;
+        document.querySelectorAll(".toc-children").forEach(function (el) {
+          el.classList.toggle("collapsed", subCollapsed);
+        });
+        tocToggleBtn.textContent = subCollapsed ? "展开子项" : "折叠子项";
+      });
+      document.getElementById("tocNav").addEventListener("click", function (e) {
+        if (e.target.classList.contains("toc-link")) sidebar.classList.remove("open");
+      });
+
+      /* 3. Scroll Progress & Scrollspy */
+      const tocLinks = Array.from(document.querySelectorAll(".toc-link"));
+      const linkMap = new Map();
+      tocLinks.forEach(function (a) { linkMap.set(a.getAttribute("data-target"), a); });
+      const headings = Array.from(docMain.querySelectorAll("h2[id], h3[id], h4[id]")).filter(function (h) {
+        return linkMap.has(h.id);
+      });
+
+      function updateScroll() {
+        const scrollTop = window.scrollY || document.documentElement.scrollTop;
+        const docHeight = document.documentElement.scrollHeight - window.innerHeight;
+        const pct = docHeight > 0 ? Math.min(100, Math.max(0, (scrollTop / docHeight) * 100)) : 0;
+        progressBar.style.width = pct.toFixed(1) + "%";
+        backTopBtn.classList.toggle("visible", scrollTop > 420);
+
+        let activeId = headings.length ? headings[0].id : null;
+        for (let i = 0; i < headings.length; i++) {
+          if (headings[i].getBoundingClientRect().top <= 120) {
+            activeId = headings[i].id;
+          } else {
+            break;
+          }
+        }
+        tocLinks.forEach(function (a) { a.classList.remove("active"); });
+        if (activeId && linkMap.has(activeId)) linkMap.get(activeId).classList.add("active");
+      }
+      window.addEventListener("scroll", updateScroll, { passive: true });
+      updateScroll();
+      backTopBtn.addEventListener("click", function () { window.scrollTo({ top: 0, behavior: "smooth" }); });
+
+      /* 4. Copy Oral Script */
+      docMain.addEventListener("click", function (e) {
+        const btn = e.target.closest(".copy-btn");
+        if (!btn) return;
+        const text = btn.getAttribute("data-copy") || "";
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(function () {
+            const orig = btn.textContent;
+            btn.textContent = "✓ 已复制";
+            setTimeout(function () { btn.textContent = orig; }, 1600);
+          });
+        }
+      });
+
+      /* 5. Checklist & Self-Test Mastery Persistence */
+      const taskCheckboxes = Array.from(document.querySelectorAll(".task-cb"));
+      const subBadge = document.getElementById("subBadge");
+      const docSlug = document.body.getAttribute("data-doc") || "";
+
+      function refreshDaoxueBadge() {
+        if (docSlug !== "daoxue" || !taskCheckboxes.length) return;
+        const done = taskCheckboxes.filter(function (c) { return c.checked; }).length;
+        subBadge.textContent = "源码导学 · 必备知识点 " + done + " / " + taskCheckboxes.length + " 项";
+      }
+
+      taskCheckboxes.forEach(function (cb) {
+        const key = "keeper-" + cb.getAttribute("data-cb-id");
+        try {
+          const val = localStorage.getItem(key);
+          if (val === "1") cb.checked = true;
+          if (val === "0") cb.checked = false;
+        } catch (e) {}
+        cb.addEventListener("change", function () {
+          try { localStorage.setItem(key, cb.checked ? "1" : "0"); } catch (e) {}
+          refreshDaoxueBadge();
+        });
+      });
+      refreshDaoxueBadge();
+
+      const qcards = Array.from(document.querySelectorAll(".pred-qcard"));
+      function refreshMasteryBadge() {
+        if (!qcards.length) return;
+        const done = qcards.filter(function (c) { return c.classList.contains("mastered"); }).length;
+        subBadge.textContent = "AI Agent 岗 · 自测掌握 " + done + " / " + qcards.length + " 题";
+      }
+      qcards.forEach(function (card) {
+        const qid = card.getAttribute("data-qid");
+        const btn = card.querySelector(".mastery-btn");
+        const key = "keeper-mastery-" + qid;
+        try {
+          if (localStorage.getItem(key) === "1") {
+            card.classList.add("mastered");
+            if (btn) btn.textContent = "✓ 已掌握";
+          }
+        } catch (e) {}
+        if (btn) {
+          btn.addEventListener("click", function () {
+            const nowMastered = card.classList.toggle("mastered");
+            btn.textContent = nowMastered ? "✓ 已掌握" : "○ 标记掌握";
+            try { localStorage.setItem(key, nowMastered ? "1" : "0"); } catch (e) {}
+            refreshMasteryBadge();
+          });
+        }
+      });
+      refreshMasteryBadge();
+
+      const blindBtn = document.getElementById("blindBtn");
+      if (blindBtn) {
+        blindBtn.addEventListener("click", function () {
+          const on = document.body.classList.toggle("blind-mode");
+          blindBtn.classList.toggle("active-mode", on);
+          blindBtn.textContent = on ? "👁️ 显示得分点" : "🙈 盲测遮罩";
+          if (!on) {
+            document.querySelectorAll("li.answer-points.revealed").forEach(function (el) {
+              el.classList.remove("revealed");
+            });
+          }
+        });
+        docMain.addEventListener("click", function (e) {
+          if (!document.body.classList.contains("blind-mode")) return;
+          const ap = e.target.closest("li.answer-points");
+          if (ap) ap.classList.toggle("revealed");
+        });
+      }
+
+      /* 6. Instant Client-Side Keyword Search */
+      const searchInput = document.getElementById("searchInput");
+      const searchCount = document.getElementById("searchCount");
+      const prevHitBtn = document.getElementById("prevHitBtn");
+      const nextHitBtn = document.getElementById("nextHitBtn");
+      let hits = [];
+      let hitIndex = -1;
+
+      function clearHighlights() {
+        const marks = docMain.querySelectorAll("mark.search-hit");
+        marks.forEach(function (mark) {
+          const parent = mark.parentNode;
+          parent.replaceChild(document.createTextNode(mark.textContent), mark);
+          parent.normalize();
+        });
+        hits = [];
+        hitIndex = -1;
+        searchCount.textContent = "";
+      }
+
+      function performSearch(query) {
+        clearHighlights();
+        const q = query.trim();
+        if (!q) return;
+        const qLower = q.toLowerCase();
+        const walker = document.createTreeWalker(docMain, NodeFilter.SHOW_TEXT, {
+          acceptNode: function (node) {
+            if (!node.nodeValue || !node.nodeValue.trim()) return NodeFilter.FILTER_REJECT;
+            const p = node.parentElement;
+            if (!p) return NodeFilter.FILTER_REJECT;
+            if (p.closest("svg, script, style, .mermaid-details, .copy-btn, .mastery-btn")) {
+              return NodeFilter.FILTER_REJECT;
+            }
+            return node.nodeValue.toLowerCase().indexOf(qLower) !== -1
+              ? NodeFilter.FILTER_ACCEPT
+              : NodeFilter.FILTER_SKIP;
+          }
+        });
+
+        const textNodes = [];
+        while (walker.nextNode()) textNodes.push(walker.currentNode);
+
+        textNodes.forEach(function (node) {
+          const val = node.nodeValue;
+          const lower = val.toLowerCase();
+          const frag = document.createDocumentFragment();
+          let pos = 0;
+          let idx;
+          while ((idx = lower.indexOf(qLower, pos)) !== -1) {
+            if (idx > pos) frag.appendChild(document.createTextNode(val.slice(pos, idx)));
+            const m = document.createElement("mark");
+            m.className = "search-hit";
+            m.textContent = val.slice(idx, idx + q.length);
+            frag.appendChild(m);
+            hits.push(m);
+            pos = idx + q.length;
+          }
+          if (pos < val.length) frag.appendChild(document.createTextNode(val.slice(pos)));
+          node.parentNode.replaceChild(frag, node);
+        });
+
+        if (hits.length > 0) jumpToHit(0);
+        else searchCount.textContent = "0 处";
+      }
+
+      function jumpToHit(index) {
+        if (!hits.length) return;
+        if (hitIndex >= 0 && hits[hitIndex]) hits[hitIndex].classList.remove("current");
+        hitIndex = (index + hits.length) % hits.length;
+        const target = hits[hitIndex];
+        target.classList.add("current");
+        searchCount.textContent = (hitIndex + 1) + " / " + hits.length;
+        target.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+
+      let timer = null;
+      searchInput.addEventListener("input", function () {
+        clearTimeout(timer);
+        timer = setTimeout(function () { performSearch(searchInput.value); }, 110);
+      });
+      searchInput.addEventListener("keydown", function (e) {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          jumpToHit(e.shiftKey ? hitIndex - 1 : hitIndex + 1);
+        } else if (e.key === "Escape") {
+          searchInput.value = "";
+          clearHighlights();
+          searchInput.blur();
+        }
+      });
+      prevHitBtn.addEventListener("click", function () { jumpToHit(hitIndex - 1); });
+      nextHitBtn.addEventListener("click", function () { jumpToHit(hitIndex + 1); });
+
+      document.addEventListener("keydown", function (e) {
+        const activeTag = document.activeElement ? document.activeElement.tagName : "";
+        if ((e.key === "/" && activeTag !== "INPUT" && activeTag !== "TEXTAREA") ||
+            ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k")) {
+          e.preventDefault();
+          searchInput.focus();
+          searchInput.select();
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
