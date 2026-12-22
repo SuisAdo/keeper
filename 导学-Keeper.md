@@ -1,136 +1,155 @@
-# 导学-Keeper
+# 导学-Keeper（Agent 实习生入门与源码阅读地图）
 
-> 本导学基于本地仓库 `c:\study\keeper` 当前实现整理（最新提交 `00fbc96`）。结合你已熟悉单 Agent 底座（主循环、上下文引擎、工具体系、缓存与追踪）的前提，本导学重点聚焦 **事件驱动多 Agent 编排层、隔离代码修复与独立验收、异常治理与端到端四臂评测**，帮你用最短时间打通“读懂源码 → 讲透架构 → 抗住深挖”。
-
----
-
-## 1. 前置知识（面试高频标注）
-
-| 知识点 | 为何需要 | 在本项目中的位置 | 高频度 |
-| :--- | :--- | :--- | :---: |
-| Python `asyncio` 事件循环与任务取消 | 理解非阻塞事件总线、按话题分片互斥锁、前后台双并发池以及外部取消信号传播 | `keeper/orchestrator/pipeline/bus.py`、`keeper/spine/scheduler.py`、`keeper/orchestrator/worker/pool.py` | 极高 |
-| 多 Agent 编排模式（Orchestrator–Worker） | 解释为什么对外表现单入口、对内必须按任务隔离执行会话与工具权限，以及如何降低路由开销 | `keeper/orchestrator/router.py`、`keeper/orchestrator/pipeline/bus.py` | 极高 |
-| 上下文工程与 Prompt Cache 前缀稳定性 | 解释两阶段组装如何避免缓存失效、如何在 Token 预算裁剪时保持工具调用链成对完整，以及如何处理多轮改口撤销 | `keeper/context_engine/assembler.py`、`keeper/orchestrator/worker/context.py`、`keeper/token_wise/cache_optimizer.py` | 极高 |
-| Git Worktree 与补丁重放隔离 | 解释并发代码修复如何做到互不串写，以及为什么必须在干净基线独立重放补丁回归验证以阻断模型自验收假阳性 | `keeper/orchestrator/worker/worktree_isolation.py`、`keeper/orchestrator/worker/pool.py` | 极高 |
-| SQLite WAL 事务与状态机持久化 | 理解存算分离、原子事件落盘、崩溃重启后的在途工单恢复与幂等防重放 | `keeper/orchestrator/store.py`、`keeper/orchestrator/watchdog.py` | 高 |
-| Function Calling / MCP 协议与工具副作用契约 | 理解外部工具如何接入、如何按读写副作用分级执行并行读与串行写，以及工具过多时的按需披露 | `keeper/agent/tools/execution.py`、`keeper/agent/tools/mcp.py`、`keeper/agent/tools/tool_search.py` | 高 |
-| Agent Evaluation Harness（受控离线对照评测） | 解释如何用冻结配置、同负载四臂对照与质量前置门禁衡量架构收益，而非凭体感调优 | `benchmarks/keeperbench/packs/orchestrator/e2e_comparison.py`、`benchmarks/keeperbench/claims.py` | 高 |
-| Webhook 签名校验与 RBAC 策略门禁 | 理解多源外部事件接入的安全边界、防自回声、防提示词注入隔离与观察/自动模式切换 | `keeper/orchestrator/forge/webhook_server.py`、`keeper/orchestrator/pipeline/admission.py`、`keeper/orchestrator/pipeline/policy.py` | 中高 |
+> **这份文档给谁看**：给刚接触 AI Agent 开发、准备读懂 **Keeper** 源码并备战 **Agent 实习生面试** 的你。阅读前**不需要**你已经精通 Agent 底层架构——文档先用大白话把涉及的 Agent 基础概念讲清楚，再带你按从易到难的顺序定位真实源码文件。想把每个设计的来龙去脉讲给面试官听，配合 [全解-Keeper](全解-Keeper.md) 与 [面经-Keeper](面经-Keeper.md) 一起看即可。
 
 ---
 
-## 2. 重点亮点与学习顺序（先看这个）
+## 1. 一分钟看懂 Keeper 到底在做什么
 
-| 亮点标题 | 为什么重要 | 通用技术关键词 | 先看哪些文件 | 建议学习顺序 |
+平时用的本地编程 Agent（比如终端里的 Coding Agent），大多是“你问一句、它答一句、干完就停”。而 **Keeper** 是一个**常驻在线的开源仓库维护 Agent**：它一直连着飞书群和 GitHub / Gitee，群里有人报 Bug、或者仓库收到新 Issue / CI 报错时，它能自己接单、单独开一个干净代码目录去排查改代码、再另开一个全新目录重跑单元测试验证，验证通过后等你点头审批，再去提交草稿或 PR。
+
+```mermaid
+flowchart LR
+    A["1. 收到外部消息\n飞书群 / GitHub / Gitee"] --> B["2. 接入与权限门禁\n锁外去重 · 防自回声 · 查角色权限"]
+    B -->|"老话题追问"| D["4. 直接交给原 Worker\n绕过 Router 省路由调用"]
+    B -->|"新问题 / 突发连发"| C["3. 只读 Router 分单\n建单和跨平台关联，无写代码权限"]
+    C --> D
+    D --> E["5. Worker 隔离修代码\n专属对话 + 专属 Git Worktree"]
+    E --> F["6. Verifier 独立重测\n另开干净目录重放补丁跑单测"]
+    F -->|"没过：发回报错继续改"| E
+    F -->|"通过"| G["7. 人工审批再交付\n默认不自动合并主分支"]
+```
+
+---
+
+## 2. 看源码前先懂这 10 个 Agent 基础概念（零基础科普）
+
+面试官和开源项目里常说的词，其实拆开都很简单。先看懂每个词在日常里对应什么，再去代码里找它长什么样：
+
+| 基础概念 | 大白话是什么意思（新手先懂） | 在 Keeper 里拿来干嘛 | 对应源码位置 | 面试高频度 |
 | :--- | :--- | :--- | :--- | :---: |
-| 多 Agent 动态编排与容错直通 | 解决单会话多任务串扰与逐条路由高开销的双重矛盾，是整个项目最核心的架构辨识度 | 事件总线、主从编排、订阅直通、突发微批合并、单次退回重路由、跨渠道续接 | `keeper/orchestrator/service.py`、`keeper/orchestrator/pipeline/bus.py`、`keeper/orchestrator/router.py` | 1 |
-| 长程上下文连续性与前缀缓存优化 | 解决多轮执行中的早期约束遗忘、用户中途改口冲突、末轮并发追问丢失与缓存抖动 | 两阶段上下文组装、工具调用链完整裁剪、有效约束状态账本、滚动断点 Prompt Cache | `keeper/orchestrator/worker/context.py`、`keeper/agent/loop/main.py`、`keeper/context_engine/assembler.py`、`keeper/token_wise/cache_optimizer.py` | 2 |
-| 沙箱代码修复与独立回归验收闭环 | 解决代码 Agent 自验收假阳性与并发写冲突，并用失败日志环境反馈驱动多轮迭代修复 | Git Worktree 双隔离、干净基线补丁重放、环境反馈迭代修复、补丁摘要校验、人工审批交付 | `keeper/orchestrator/worker/worktree_isolation.py`、`keeper/orchestrator/worker/pool.py` | 3 |
-| 运行时并发治理与目标偏离熔断 | 解决单轮多工具写冲突、长短任务互相阻塞，以及 Agent 陷入死循环、越界修改或进程崩溃 | 读写副作用分级并发、前后台双并发池、SQLite WAL、外部 Watchdog 六类熔断、崩溃恢复 | `keeper/agent/tools/execution.py`、`keeper/orchestrator/watchdog.py`、`keeper/orchestrator/store.py` | 4 |
-| 受控多臂评测与全链路可观测 | 证明架构改动不是“拍脑袋”，而是有同负载对照、质量前置防刷榜门禁和低开销追踪支撑 | Evaluation Harness、冻结实验清单、四臂六场景同负载对照、质量前置门禁、全链路 Tracing | `benchmarks/keeperbench/packs/orchestrator/e2e_comparison.py`、`benchmarks/keeperbench/packs/orchestrator/experiments.py`、`benchmarks/keeperbench/claims.py` | 5 |
+| **Agent Loop（主循环）** | 让大模型不断重复“思考 → 调工具 → 看工具结果 → 再思考”，直到得出最终答案的 `while` 循环 | 驱动每一个后台任务（Worker）一步步读代码、改代码、跑测试 | `keeper/agent/loop/main.py` | 极高 |
+| **Harness（安全护栏/外壳）** | 大模型容易犯错、忘事或胡乱执行；包在模型外面的所有确定性代码（查权限、限步数、独立验测试、卡死熔断）就叫 Harness | 管住大模型不越权、不撒谎、不死循环、崩溃后能恢复 | `keeper/orchestrator/` 整套编排与监控代码 | 极高 |
+| **Multi-Agent（多 Agent 分工）** | 不让一个会话同时处理所有任务，而是拆成不同职责的 Agent 协同（调度与执行分离） | 只读的 **Router** 负责建单分任务（无写代码权限），隔离的 **Worker** 按工单独立执行 | `keeper/orchestrator/router.py`、`keeper/orchestrator/pipeline/bus.py` | 极高 |
+| **Context Window（上下文窗口）** | 大模型单次请求能输入与输出的最大 Token 上限，超出前必须按预算整理和裁剪旧消息 | 两阶段组装先稳前缀剥动态，再按剩余预算装配历史；超阈值（默认 60%/75%）归档压缩、成对裁剪工具调用链并头尾截断长输出 | `keeper/context_engine/assembler.py`、`keeper/context_engine/history_trimmer.py`、`keeper/sandbox/interfaces.py` | 极高 |
+| **Prompt Cache（提示词缓存）** | 如果每轮发给大模型的开头一模一样，模型服务端可以复用上次算好的中间结果，省钱又提速 | 基于稳定前缀按模型能力适配 Anthropic 显式 4 断点与 DeepSeek/OpenAI 自动前缀缓存，较前缀扰动对照降本 72.1% | `keeper/call_efficiency/cache.py`、`keeper/token_wise/cache_optimizer.py` | 极高 |
+| **Memory（分层记忆）** | 给 Agent 分清“眼前刚聊的”“当前任务定死的硬要求”“跨天记住的习惯”和“操作手册” | 维护场景下重点靠**工单级约束状态**记死变更撤销与增量注入，默认关掉跨聊天长期记忆防串味与投毒 | `keeper/orchestrator/worker/context.py`、`keeper/memory_engine/consolidate/consolidator.py` | 极高 |
+| **Tool Calling & MCP / Skill** | **Tool Calling** 是模型按 JSON 格式调用外部工具；**MCP** 是外部工具的统一接入协议标准；**Skill** 是按需加载的领域操作规范 | 按副作用实现安全读并行、写串行；统一接入外部 MCP 工具；Skill 两步按需加载，冷门工具渐进披露经评测默认关闭 | `keeper/agent/tools/execution.py`、`keeper/agent/tools/mcp.py`、`keeper/agent/tools/skill.py` | 高 |
+| **Git Worktree（多工作目录）** | 不用重复 clone 仓库，用 Git 原生命令给同一份代码库多开几个互不打架的本地文件夹 | 双 Git Worktree 隔离修改与干净基线验收，失败日志回灌原 Worker 迭代修复 | `keeper/orchestrator/worker/worktree_isolation.py` | 极高 |
+| **异步事件循环 & SQLite WAL** | **异步事件循环（`asyncio`）**让等待模型回复期间不阻塞新消息；**SQLite WAL** 是轻量本地库模式，读和写互不挡路 | 单工单串行队列 + 前后台并发隔离；工单状态与心跳实时落盘，崩溃重启幂等恢复，Watchdog 熔断跑偏 | `keeper/spine/scheduler.py`、`keeper/orchestrator/store.py`、`keeper/orchestrator/watchdog.py` | 高 |
+| **Eval Harness & 全链路 Tracing** | **Eval Harness** 是用固定场景客观检验改动变好还是变差的离线评测门控；**Tracing** 是按会话串联耗时与用量的追踪看板 | 质量门控拦截省 92.9% 工具定义但掉通过率的负优化；37 事件 6 场景四架构对照；脱敏 Tracing + 可视化看板排障 | `benchmarks/keeperbench/packs/orchestrator/e2e_comparison.py`、`keeper/tracing/` | 高 |
 
 ---
 
-## 3. 必备知识点
+## 3. 对标最终简历 6 大条目：建议按这个顺序学
 
-- [ ] **总装配与全链路走向**：能画出“飞书/Webhook 接入 → 幂等去重 → 准入与 RBAC 策略门禁 → 订阅直通或批处理路由 → Worker 隔离执行 → 独立 Verifier 验收 → 人工审批交付”的完整数据流与状态流转。
-- [ ] **单入口与多 Agent 的关系**：能清晰解释“对外单入口认知减负 + 对内隔离会话与权限分离”，以及单会话 Agent 在交错事件下为何大面积失效。
-- [ ] **幂等锁与并发竞态**：能说清为什么幂等去重必须在 `thread_key` 分片锁之外（防止 Webhook 重试被在途路由阻塞超时），而新事件归属必须在锁内串行。
-- [ ] **订阅直通与防乒乓循环**：能讲透同话题追问如何绕过路由层直达原 Worker、超范围插话如何经工具交还总线重鉴权，以及单事件最多退回 1 次的防死循环硬约束。
-- [ ] **长程需求连续性三大隐患**：能讲清为什么此前会出现“第三轮忘目标”“末轮吞追问”“长草稿截断”，以及分别对应哪三层防线（首条用户消息落盘 + 有效约束账本 + 末轮 `drain` 双重清点 + 版本化全文成果库）。
-- [ ] **修复与验收分离闭环**：能讲透为什么不能信任修复 Worker 自报测试通过，独立干净基线重放补丁的流程，以及验收失败后如何构造 `VERIFIER_FEEDBACK` 驱动原 Worker 下一轮修复。
-- [ ] **六类熔断与崩溃恢复**：能背出 Watchdog 监控的三类运行故障（心跳超时、连续同错、费用超限）与三类目标偏离（动作循环震荡、越界文件修改、验收停滞），以及重启恢复如何做到 0 丢失、不重复派发。
-- [ ] **读写副作用并发契约**：能解释 `READ / WRITE / EXECUTE / EXTERNAL` 分类如何实现纯读并发扇出且结果保序、写入串行屏障及失败级联取消。
-- [ ] **评测口径与证据边界**：能准确说出四臂对照的 4 个臂、6 个场景与关键指标，并主动界定“离线脚本化模型验证控制流与架构收益，不等同于线上生产 SLA”。
+不要一上来就钻进几万行代码里迷路，按下面 **1 → 6**（与最终版简历 6 条主要工作一一对应）的顺序，每次只吃透一个问题：
+
+| 学习顺序 | 对应简历模块 | 一句话说明它解决了什么实际问题 | 先看哪几个文件 |
+| :---: | :--- | :--- | :--- |
+| **1** | **多 Agent 动态编排** | 单会话混着干多个活会串台、不安全；逐条过路由太贵——所以拆成只读 Router + 隔离 Worker，前置去重鉴权、老话题直通、同权限合批、超范围单次退回 | `keeper/orchestrator/service.py`、`keeper/orchestrator/pipeline/bus.py`、`keeper/orchestrator/router.py` |
+| **2** | **上下文工程与约束治理** | 长任务会超窗报错、忘掉早期限制、改口新旧冲突——两阶段组装先稳前缀剥动态，再按剩余预算装配历史与归档裁剪，长输出头尾截断，工单级约束状态管撤销与增量注入 | `keeper/context_engine/assembler.py`、`keeper/context_engine/history_trimmer.py`、`keeper/orchestrator/worker/context.py` |
+| **3** | **缓存优化** | 多轮重复发送长工具列表与前缀太烧钱——基于稳定前缀按模型能力适配显式断点与自动前缀缓存，较前缀扰动对照单任务降本 72.1% | `keeper/call_efficiency/cache.py`、`keeper/call_efficiency/runtime.py`、`keeper/token_wise/cache_optimizer.py` |
+| **4** | **自主修复与反馈闭环** | 多任务同目录改代码会串写，自测易作弊——双 Git Worktree 隔离修改与干净基线验收，失败日志回灌原 Worker 迭代修复 | `keeper/orchestrator/worker/worktree_isolation.py`、`keeper/orchestrator/worker/pool.py` |
+| **5** | **异步调度与异常治理** | 后台修码容易卡死前台问答、工具全串行慢、无人值守怕崩溃与死循环——异步事件循环做串行队列与前后台隔离、读写切批、SQLite WAL 崩溃恢复、Watchdog 熔断 | `keeper/spine/scheduler.py`、`keeper/agent/tools/execution.py`、`keeper/orchestrator/watchdog.py`、`keeper/orchestrator/store.py` |
+| **6** | **Eval Harness 与全链路 Tracing** | 改优化不能凭感觉，也不能省 Token 却掉通过率——质量门控拦负优化、37 事件 6 场景四架构对照、脱敏 Tracing 与可视化看板回溯上下文/耗时/缓存用量 | `benchmarks/keeperbench/packs/orchestrator/e2e_comparison.py`、`benchmarks/keeperbench/claims.py`、`keeper/tracing/` |
 
 ---
 
-## 4. 推荐阅读（结合仓库）
+## 4. 新手学完自检清单（打勾过关）
 
-| 主题 | 通用技术点 | 建议阅读位置 | 预计时间 | 读完能回答什么 |
+读完对应模块后，合上电脑试着把下面 9 件事用自己的话讲出来，能讲顺就说明真懂了：
+
+- [ ] **全流程画得出来**：能徒手画出“飞书/Webhook 进来 → 前置去重鉴权 → 直通或合批给只读 Router → Worker 隔离干活 → Verifier 干净基线重测 → 人工审批交付”的完整路线。
+- [ ] **说得清为什么拆两层**：能用大白话讲清为什么不把所有任务塞进一个会话（会串台、入口有写权限容易被提示词注入、修代码卡死普通问答）。
+- [ ] **讲得透去重、合批、直通和退回**：能说明为什么去重放话题锁外、为什么不同权限绝不混批、老话题如何直通省路由、超范围插话如何单次退回重鉴权。
+- [ ] **讲得清两阶段上下文与静/动分层**：能说清为什么静态规则放前缀保缓存、动态工单约束放尾部防遗忘与冲突，以及单条长输出头尾截断、超阈值归档压缩、成对裁剪工具调用链三个时机。
+- [ ] **讲得清多厂商 Prompt Cache 适配**：能区分服务端 KV Cache 与应用层适配职责，讲清 Anthropic 显式 4 断点累计覆盖范围与 DeepSeek 自动前缀缓存（504 次配对较前缀扰动降本 72.1%）。
+- [ ] **讲得清双 Worktree 与反馈修复**：能说清为什么另开干净 Git Worktree 重放补丁跑回归验收，没过时怎么把裁剪后的报错回灌原 Worker 迭代修复。
+- [ ] **讲得清工具读写切批与 Watchdog 熔断**：能说清“安全读并行、写串行”的保序切批规则，以及 Watchdog 盯的硬故障和跑偏熔断（调用循环、越界修改、验收停滞）。
+- [ ] **讲得清 SQLite WAL 与崩溃恢复**：能说清单仓轻量定位为什么选 SQLite WAL，以及进程崩了重启怎么幂等接管中断任务。
+- [ ] **讲得清评测门控、Tracing 与实验边界**：能讲出质量门控怎么拦住省 92.9% 工具定义但掉通过率的负优化、Tracing 看板怎么回溯排障，并主动说清离线脚本对照与真实线上模型的边界。
+
+---
+
+## 5. 手把手源码阅读路线图
+
+| 主题 | 你将看到什么实际代码 | 建议先打开的文件 | 预计时间 | 读完应该能答出的问题 |
 | :--- | :--- | :--- | :---: | :--- |
-| 系统总装配入口 | 依赖注入、生命周期管理、Webhook 与后台任务启停 | `keeper/orchestrator/service.py` | 20 分钟 | 整个守护进程启动后有哪些常驻协程？外部事件和 CLI 控制指令如何汇入同一执行闭环？ |
-| 准入、策略门禁与事件总线 | 幂等去重、防自回声、RBAC 鉴权、分片锁、微批合并、单次退回重路由 | `keeper/orchestrator/pipeline/admission.py`、`keeper/orchestrator/pipeline/policy.py`、`keeper/orchestrator/pipeline/bus.py` | 40 分钟 | 为什么重试 Webhook 不会阻塞健康检查？突发 14 条消息怎么合并成 1 次路由？退回机制如何防止乒乓循环？ |
-| 只读协调层与跨来源关联 | 工具权限隔离、全局工单摘要、批处理路由、跨渠道授权附着与审批交付 | `keeper/orchestrator/router.py` | 35 分钟 | Router 为什么不持有写文件/Shell 工具？GitHub 维护者评论如何安全续接飞书里创建的工单并继承约束？ |
-| 有效约束账本与执行池闭环 | 状态账本工具、末轮追问防丢、版本化长成果、纯确认静默与验证反馈重试 | `keeper/orchestrator/worker/context.py`、`keeper/orchestrator/worker/pool.py`、`keeper/agent/loop/main.py` | 50 分钟 | 用户中途改口撤销旧约束后 Worker 怎么知道以哪条为准？末轮并发追问为什么不会丢？验收失败日志怎么反馈回 Worker？ |
-| 双工作树隔离与独立验收 | Git Worktree 生命周期、补丁提取与摘要校验、干净基线测试执行与清理 | `keeper/orchestrator/worker/worktree_isolation.py` | 25 分钟 | 6 路并发修码如何互不串写？为什么必须从基准提交新建干净目录重放补丁？临时目录失败时如何防残留？ |
-| 外部监工与存算分离恢复 | 心跳上报、六类熔断判定、SQLite WAL 事务与重启恢复 | `keeper/orchestrator/watchdog.py`、`keeper/orchestrator/store.py` | 35 分钟 | Watchdog 如何区分正常多步思考与动作循环震荡/验收停滞？进程崩溃重启后在途工单如何无重复恢复？ |
-| 底座衔接（复习抽查） | 两阶段上下文组装、四断点滚动缓存、工具副作用并发契约与 MCP 适配 | `keeper/context_engine/assembler.py`、`keeper/token_wise/cache_optimizer.py`、`keeper/agent/tools/execution.py`、`keeper/agent/tools/mcp.py` | 30 分钟 | Prompt Cache 为什么选这 4 个断点？工具裁剪怎么不破坏调用配对？MCP 取消异常泄漏怎么防？ |
-| 四臂对照与评测门禁 | 冻结清单、同负载事件重放、四臂对比逻辑、质量前置防刷榜门禁 | `benchmarks/keeperbench/packs/orchestrator/e2e_comparison.py`、`benchmarks/keeperbench/packs/orchestrator/experiments.py`、`benchmarks/keeperbench/claims.py`、`benchmarks/keeperbench/README.md` | 40 分钟 | 四臂对比如何保证公平？为什么能拦住省 92.9% Token 却掉点的改动？离线评测的边界是什么？ |
+| **1. 程序总入口** | 服务启动时拉起了哪些后台任务、飞书和 Webhook 怎么接进来 | `keeper/orchestrator/service.py` | 20 分钟 | 启动 `keeper start` 后，背后同时跑着哪几个异步任务？ |
+| **2. 准入策略门禁与事件总线** | 锁外幂等去重、防自回声、RBAC 鉴权、同权限合批、订阅直通与退回重路由 | `keeper/orchestrator/pipeline/admission.py`、`keeper/orchestrator/pipeline/policy.py`、`keeper/orchestrator/pipeline/bus.py` | 40 分钟 | 平台重推同一条 Webhook 为什么不会卡住？14 条连发消息怎么合成 1 次路由？ |
+| **3. 只读路由层 Router** | 只读工具集、全局活跃工单摘要、跨渠道授权续接 | `keeper/orchestrator/router.py` | 35 分钟 | Router 为什么绝对改不了代码？GitHub 维护者留言怎么安全接上飞书里建的工单？ |
+| **4. 隔离执行层 Worker 与工单级约束状态** | 约束变更撤销、每轮增量注入、末轮防丢双防线、版本化长成果与验证重试 | `keeper/orchestrator/worker/context.py`、`keeper/orchestrator/worker/pool.py`、`keeper/agent/loop/main.py` | 50 分钟 | 用户中途改口把 Python 3.12 改成 3.11，模型怎么知道听新的不听旧的？ |
+| **5. 双 Worktree 修改与干净基线验收** | 修复工作树、补丁快照与 SHA-256 指纹、干净基线临时验收树与失败回灌 | `keeper/orchestrator/worker/worktree_isolation.py` | 25 分钟 | 多任务同时改代码为什么不串写？模型新建的文件怎么防漏进补丁？ |
+| **6. 异步并发、Watchdog 与 SQLite WAL** | 单工单串行队列、前后台独立并发池、Watchdog 熔断规则、SQLite WAL 崩溃恢复 | `keeper/spine/scheduler.py`、`keeper/orchestrator/watchdog.py`、`keeper/orchestrator/store.py` | 35 分钟 | Watchdog 怎么分清“正常多读几个文件”和“调用死循环”？崩溃重启怎么防重复派单？ |
+| **7. 两阶段上下文、多厂商缓存与工具并行** | 两阶段组装、预算归档与成对裁剪、头尾截断、显式/自动缓存适配、读写切批 | `keeper/context_engine/assembler.py`、`keeper/context_engine/history_trimmer.py`、`keeper/call_efficiency/cache.py`、`keeper/agent/tools/execution.py` | 40 分钟 | 为什么静态规则放前缀、动态约束放尾部？显式 4 断点与自动前缀缓存怎么统一适配？ |
+| **8. Eval Harness 与全链路 Tracing 看板** | 四组架构 37 事件公平对照、质量门控拦截负优化、脱敏 Tracing 与本地可视化看板 | `benchmarks/keeperbench/packs/orchestrator/e2e_comparison.py`、`benchmarks/keeperbench/claims.py`、`keeper/tracing/trace.py`、`keeper/tracing/viewer/server.js` | 40 分钟 | 怎么保证四组架构对照公平？为什么拦截省 92.9% 工具定义但掉点的策略？看板怎么回溯缓存与耗时？ |
 
 ---
 
-## 5. 自学提醒
+## 6. 对标最终简历的 6 个核心原理白话拆解
 
-若某文件或原理看不懂，请继续追问 AI；本技能负责给学习路径与题目，不提供逐行讲解。
+### 原理 1（对应简历第 1 条）：只读 Router + 隔离 Worker + 订阅直通与单次退回
+- **遇到什么问题**：把所有群消息塞进一个聊天框，任务 A 的报错会污染任务 B，而且直接看外部消息的入口如果能改代码，一句恶意评论就能把它带偏；但如果拆成两层后每条追问都让 Router 重判一次，又慢又费钱。
+- **Keeper 怎么做**：前置锁外去重与 RBAC 鉴权；Router 只负责建单、查单和跨渠道授权续接，压根不给它改文件和跑命令的工具；每个任务分一个独立隔离会话的 Worker。第一次分完单就在数据库记下活跃话题订阅，后面同话题追问直接跳过 Router 找原 Worker，突发连发按同权限合批；如果有人在原话题突然聊了个超范围新问题，Worker 调工具退回总线重走鉴权重路由（最多退 1 次防止来回踢皮球）。
+- **源码落点**：`keeper/orchestrator/pipeline/bus.py`、`keeper/orchestrator/router.py`、`keeper/orchestrator/worker/context.py`。
 
----
+### 原理 2（对应简历第 2 条）：两阶段组装 + 归档/成对裁剪/头尾截断 + 工单级约束状态
+- **遇到什么问题**：多轮修代码很容易发生四件事——单条测试日志几万字撑爆窗口、裁剪历史时劈开工具调用和返回报 400、聊到后期忘掉早期限制、用户中途改口导致新旧要求打架。
+- **Keeper 怎么做**：遵循**“同一工单内静/动分层”**——两阶段组装先并发构建稳定前缀并把动态时间/渠道剥离到当轮用户消息（落盘前移除），再扣除预留输出、工具定义和系统前缀算出精确历史余额；单条工具长输出在入场前直接纯代码 50% 头尾截断，总历史达到预算阈值（默认配置 60% / 通用预算模型 75%）触发无损归档与工作摘要，并用确定性裁剪器整组成对删工具调用组防报 400；动态需求与改口独立存进 SQLite **工单级约束状态**，支持显式变更撤销与每轮尾部增量注入（不击穿前面前缀缓存），配套末轮双防线防漏追问。
+- **源码落点**：`keeper/context_engine/assembler.py`、`keeper/context_engine/history_trimmer.py`、`keeper/sandbox/interfaces.py`、`keeper/orchestrator/worker/context.py`、`keeper/agent/loop/main.py`。
 
-## 6. 项目技术定位
+### 原理 3（对应简历第 3 条）：基于稳定前缀的多厂商 Prompt Cache 优化
+- **遇到什么问题**：多轮工具循环每轮都要重发几千上万 Token 的工具说明书、系统设定与前几轮历史，全价重算成本极高；且不同模型厂商对缓存的协议要求不同（有的要显式打断点，有的自动前缀匹配，混传字段会报错）。
+- **Keeper 怎么做**：先靠原理 2 保住跨轮不变的稳定前缀与尾部只追加；再在统一模型调用层按模型能力表自动适配——对 Anthropic 系自动放置最多 4 个显式滚动断点（工具末尾、系统末尾、倒数第 2 条、最后 1 条，各自累计覆盖从头到该处的前缀），对 DeepSeek / OpenAI 系自动剥离断点字段直接吃满服务端自动前缀缓存，不支持则透传。
+- **源码落点**：`keeper/call_efficiency/cache.py`、`keeper/call_efficiency/runtime.py`、`keeper/token_wise/cache_optimizer.py`。
 
-**后端 / AI（交叉方向，偏 Agent Runtime & Harness 工程）**：项目本质是用后端系统工程方法（异步事件总线、状态机持久化、并发隔离、熔断恢复、受控实验评测）把概率型大模型约束为可审计、可恢复、可验证的常驻多 Agent 研发维护系统。
+### 原理 4（对应简历第 4 条）：双 Git Worktree 隔离修改与干净基线反馈修复
+- **遇到什么问题**：多个修码任务共用一个文件夹会互相覆盖；而且让修改代码的 Agent 自己跑测试并汇报“通过了”，它可能顺手改松断言、靠目录遗留脏文件侥幸跑绿，或者空改口头报通过。
+- **Keeper 怎么做**：主仓库只读不动；每张修码单开一棵专属修复 Git Worktree 改代码；改完提取含新建文件的完整补丁并算 SHA-256 指纹（空补丁直接拦住）；再基于同一基准提交另开一棵**全新干净的临时验收 Worktree** 重放补丁跑配置好的回归测试。测试挂了就把裁剪后的报错回灌原 Worker 驱动迭代修复；测试全绿默认停在待审批，审批前复算指纹防篡改，只建 PR 不自动合并。
+- **源码落点**：`keeper/orchestrator/worker/worktree_isolation.py`、`keeper/orchestrator/worker/pool.py`。
 
----
+### 原理 5（对应简历第 5 条）：异步并发调度 + 工具读写切批 + SQLite WAL 与 Watchdog
+- **遇到什么问题**：后台修代码跑几分钟容易卡死前台普通问答；一轮多个工具全串行慢、全并发会写乱文件；无人值守怕调用死循环、越界改文件或进程崩了丢进度。
+- **Keeper 怎么做**：通过异步事件循环给每张工单配独立串行队列，并拆分前台问答池与后台修码池（默认上限 3，互不借槽）；工具按副作用分级切批，连续安全读并行、写/命令串行保序（8 路读 `185.3→51.5ms`）；状态与心跳短事务落盘 SQLite WAL，重启自动幂等接管中断任务；独立 Watchdog 监控硬故障与调用循环、越界修改、验收停滞三类跑偏并即时熔断。
+- **源码落点**：`keeper/spine/scheduler.py`、`keeper/agent/tools/execution.py`、`keeper/orchestrator/store.py`、`keeper/orchestrator/watchdog.py`。
 
-## 7. 核心原理解析
-
-### 原理 1：多 Agent 动态编排与容错直通
-- **问题**：单会话 Agent 同时处理多个群聊与仓库事件时，不同任务的日志与上下文互相污染且工具权限耦合；而传统双层架构若每条追问都重新经过协调模型，会产生高昂的重复路由成本与延迟。
-- **机制**：拆分只读协调层（仅负责分流、跨任务关联与审批交付，隔离写与命令执行权限）与按任务隔离会话的后台执行层；活跃话题建立持久化订阅使同线程追问直通原 Worker，突发同权限请求按时间窗微批合并；当直通 Worker 识别到超范围新话题时，通过专用工具交还事件总线重新鉴权路由，并以单事件最多退回 1 次阻断乒乓循环。
-- **在本项目中的落点**：`keeper/orchestrator/pipeline/bus.py`（`EventBus.publish`、`_collect_batch`、`republish_returned_event`）、`keeper/orchestrator/router.py`（`OrchestratorRouter.handle_event_batch`、`link_ticket_context`）与 `keeper/orchestrator/worker/context.py`（`ReturnEventTool`）。
-
-### 原理 2：长程上下文连续性、约束消解与前缀缓存稳定
-- **问题**：多轮长链路执行中，早期约束容易在历史裁剪或工具输出膨胀中被挤出窗口，用户中途改口或撤销需求会与历史轨迹冲突，末轮推理期间到达的新追问还可能因竞态被丢弃；同时动态改动前序消息或工具列表会反复击穿 Prompt Cache。
-- **机制**：采用两阶段上下文组装——先并行构建稳定的系统与工具前缀，再按剩余 Token 预算裁剪历史并保持 `tool_call / tool_result` 成对完整；在任务层维护独立事件与有效约束状态（区分初始目标、有效决定、已撤销项与待处理追问），并在主循环退出前与结单前执行双重未读追问清点；对超过摘要长度的草稿与补丁按版本无损落库；结合四断点滚动尾部缓存策略最大化前缀复用。
-- **在本项目中的落点**：`keeper/context_engine/assembler.py`、`keeper/token_wise/cache_optimizer.py`、`keeper/orchestrator/worker/context.py`（`TicketContextTool`）、`keeper/agent/loop/main.py` 与 `keeper/orchestrator/store.py`（`ticket_events`、`ticket_artifacts`）。
-
-### 原理 3：隔离代码修复、干净基线独立验收与环境反馈纠错
-- **问题**：代码 Agent 在同一工作目录并发修复会互相覆盖修改，且模型在修复目录自跑测试存在“删改断言、依赖未提交脏环境”的自验收假阳性风险。
-- **机制**：每张代码修复工单基于固定基准提交创建独立 Git Worktree 执行修改；修改结束后提取补丁与 SHA-256 摘要，再从同一基准提交另起干净临时 Worktree 重放补丁并运行配置好的验收命令；若验证失败且未达重试上限，将失败退出码与日志摘录作为环境反馈事件写回原 Worker 驱动下一轮修复；通过验收后默认停在待审批态，审批交付时再次校验补丁摘要一致性。
-- **在本项目中的落点**：`keeper/orchestrator/worker/worktree_isolation.py`（`TicketWorktreeManager.prepare_repair_worktree`、`verify_in_clean_worktree`）与 `keeper/orchestrator/worker/pool.py`（`_verify`、`_finish_verification`）。
-
-### 原理 4：读写副作用并发契约与运行时异常熔断
-- **问题**：单轮多工具调用若盲目并行会引发文件写冲突与外部副作用交错，全部串行又拉长推理耗时；同时长耗时后台修复与前台即时问答抢占资源，且无人值守运行容易出现心跳卡死、动作循环振荡、越界改文件或进程崩溃丢任务。
-- **机制**：在工具层声明读写副作用属性与并发安全契约，仅对纯读调用做并发扇出（保序归并、失败统一取消），对写与命令执行加串行屏障；在调度层划分会话级串行队列与前后台双并发池；在存储与监工层用 SQLite WAL 持久化工单与心跳，外部异步 Watchdog 周期巡检心跳超时、连续同错、费用超限及动作循环/越界修改/验收停滞三类目标偏离并触发硬熔断，进程重启时扫描未终态工单无重复恢复。
-- **在本项目中的落点**：`keeper/agent/tools/execution.py`、`keeper/spine/scheduler.py`、`keeper/orchestrator/watchdog.py`（`_check_goal_drift`、`recover_on_startup`）与 `keeper/orchestrator/store.py`。
-
-### 原理 5：受控多臂离线评测与质量前置防刷榜门禁
-- **问题**：仅靠少量手工问答或单一 Token 指标评估 Agent，容易误把“省了 Token 却降低任务通过率”的改动当成优化，也难以剥离路由、上下文与护栏各自带来的真实架构收益。
-- **机制**：建立冻结配置的 Evaluation Harness，运行前锁定实验清单摘要；在编排层设计四臂六场景同负载对照（同一 Git 快照与完全一致的 37 条交错事件流，校验入库事件摘要一致），联合评估任务通过率、最新要求符合率、错派恢复率、末轮保留率、长成果完整率以及路由调用/模拟 Token/单任务打扰成本；在声明门禁层将实验完整性、测量有效性与正向宣称资格分离，要求效率优化必须满足任务质量不劣化的前提条件。
-- **在本项目中的落点**：`benchmarks/keeperbench/packs/orchestrator/e2e_comparison.py`、`benchmarks/keeperbench/packs/orchestrator/experiments.py`、`benchmarks/keeperbench/claims.py`、`benchmarks/keeperbench/scorecard.py` 与 `keeper/tracing/`。
+### 原理 6（对应简历第 6 条）：Eval Harness 质量门控 + 四架构对照 + 全链路 Tracing 看板
+- **遇到什么问题**：改 Agent 容易只看省 Token 却偷偷把成功率拉垮；且模型答错或变慢时，靠裸文本日志极难分清是上下文拼错了、缓存失效了、还是哪个工具卡住了。
+- **Keeper 怎么做**：搭建可复现离线 Eval Harness 与质量门控（失败试验计入分母、通过率不降才允许宣称省钱有效，借此拦截省 92.9% 工具定义 Token 但掉通过率的渐进式工具披露）；在 37 条交错事件、6 类复合场景下对四组架构做同负载公平对照；同时落地进程内全链路脱敏 Tracing 与本地可视化看板（`keeper tracing`），支持按会话回溯每轮上下文组装、工具耗时与缓存读写用量，额外开销 P95 仅 2.25ms。
+- **源码落点**：`benchmarks/keeperbench/packs/orchestrator/e2e_comparison.py`、`benchmarks/keeperbench/claims.py`、`keeper/tracing/trace.py`、`keeper/tracing/viewer/server.js`。
 
 ---
 
-## 8. 关键设计决策
+## 7. 5 个“为什么这么选、不选别的”关键决定
 
-| 决策主题 | 备选方案 | 最终取舍 | 潜在风险 | 验证方式 |
-| :--- | :--- | :--- | :--- | :--- |
-| 状态存储选型：SQLite WAL vs Redis + PostgreSQL | 直接引入 Redis Streams + PostgreSQL 做分布式队列与状态存储 | 面向单仓轻量自托管定位，选用 `asyncio + SQLite WAL` 实现零外部依赖与事件/工单/约束/成果同库强一致事务 | 单机部署上限受限于单进程写入吞吐，不支持多实例横向扩展 | 通过 2,000 事件压测与 5/5 崩溃重启恢复实验验证单机可靠性；多租户 SaaS 演进路径清晰可迁至 Redis + PG |
-| 同话题追问路由：全量走 Router vs 订阅直通 + 单次退回 | 每条群消息都交由 Router 模型重新判断归属 | 已订阅话题直通原 Worker，发现超范围新话题由 Worker 调用退回工具交还总线重鉴权，且每条事件硬限退回 1 次 | Worker 误判超范围会导致额外 1 次路由延迟；若不设上限可能与 Router 形成乒乓死循环 | 四臂对照验证：Router 调用由 35 降至 10 次（-71.4%），错派恢复率 100%，单测覆盖退回上限防循环 |
-| 幂等去重与话题锁的先后顺序 | 将幂等入库放在按 `thread_key` 分片的互斥锁内部 | 将幂等去重提至分片锁外部，仅对真正的新事件按 `thread_key` 加锁串行归属 | 极短时间内同一事件并发到达需依赖数据库唯一键约束兜底原子性 | `test_in_flight_delivery_does_not_block_health_or_route_a_retry` 回归验证：在途路由期间重试请求毫秒级返回重复不超时 |
-| 代码验收策略：Worker 自测通过即交付 vs 干净基线 Worktree 重放验收 | 信任 Worker 在修复目录执行 `pytest` 的返回结果直接生成 PR | 强制提取补丁并在干净临时 Worktree 重放后重跑验收命令，且默认需人工审批后才远端交付 | 每次验收多一次 Worktree 创建与全量单测时间开销 | 6 路并发修码实验：成功拦截 2 个错误补丁与 1 个空补丁，假阳性拦截率 100%，0 工作区串写与残留 |
-| 目标偏离检测：每步调 LLM 裁判 vs 确定性规则 + 可插拔评估钩子 | 每轮心跳都额外调用独立裁判模型判断是否偏离目标 | 默认采用零额外模型开销的确定性检测（越界路径、动作循环重复计数、验收停滞计数），同时预留可插拔异步 `drift_evaluator` 钩子 | 语义隐蔽偏离（未触发路径越界或完全相同动作循环）在默认模式下覆盖有限 | `test_orchestrator_drift_and_batching.py` 与四臂对照验证确定性拦截 100%，并测试了自定义异步钩子生效 |
+| 遇到了什么选择题 | 另一个常见做法 | Keeper 的选择 | 为什么这么选（大白话） |
+| :--- | :--- | :--- | :--- |
+| **数据存哪里** | 直接上 Redis + PostgreSQL | **单机 SQLite WAL** | Keeper 定位是单个开源仓库轻量自托管，同时修代码最多也就 3 个，慢的是调大模型和跑测试，不是存数据。SQLite 零安装、一个本地事务就能保证工单和消息状态不乱。 |
+| **老话题追问怎么分流** | 每条消息都重新问一遍 Router | **订阅直通 + 允许退回 1 次** | 老话题每轮都问 Router 又贵又慢；直接找原 Worker 省下 71.4% 路由调用，万一聊歪了让 Worker 退回一次重新查权限分单，限 1 次防来回踢皮球。 |
+| **去重放锁里面还是外面** | 先加话题锁，再在锁里查重 | **先在锁外靠数据库唯一键去重** | 如果第一条消息正在锁里慢吞吞路由，平台超时重推同一条消息，放锁里会把重试请求一直卡到超时；放锁外靠数据库唯一约束毫秒级挡掉重复。 |
+| **代码改完怎么验** | 信 Worker 自己跑测试的结果 | **另开干净 Worktree 重放补丁再测** | 多花一点创建临时目录和跑单测的时间，但能 100% 拦住空补丁、依赖脏文件和乱改环境导致的假通过。 |
+| **怎么防 Agent 死循环跑偏** | 每走一步都调另一个大模型当裁判 | **先用 0 成本确定性规则盯，留异步钩子** | 每步再调一次大模型裁判，成本和延迟直接翻倍，裁判自己也会误判；先用重复动作计数、目录越界、连续重测无变化这三条硬规则 0 成本拦住高频坑。 |
 
 ---
 
-## 9. 量化与验证（含待测，建议）
+## 8. 自己动手复现实验与证据边界（坦诚说明）
 
-### 已完成的本地离线验证（均有脚本与可复现报告）
-- **单元测试与集成回归**：宿主机 `pytest` 覆盖编排、主循环、CLI、调度、成本、追踪与评测共 **532 项测试全部通过**，`ruff check .` 全仓 0 告警。
-- **编排四项专项基准**（`python -m benchmarks.keeperbench.packs.orchestrator.experiments --output .keeper/evidence/keeperbench-orchestrator/report.json`）：
-  - 准入与策略：2,000 次投递（200 重复），重复丢弃、自回声拦截、越权拒绝均 **100%**，`observe` 模式 0 误触发且 800/800 审计留痕；
-  - 订阅直通对照：20 话题 × 6 轮，Router 调用由 **120 降至 20（-83.33%）**，模拟分发耗时降 **68.17%**；
-  - 多工作树隔离与验收：6 路并发修码（真实 Git + `unittest`），3 就绪、2 验收失败、1 阻塞，假阳性拦截 **100%**、0 串写、0 残留；
-  - Watchdog 熔断与恢复：三类故障注入命中率 **100%**，模拟崩溃重启恢复 **5/5** 在途工单（0 丢失）。
-- **四臂六场景端到端同负载对照**（`python -m benchmarks.keeperbench.packs.orchestrator.e2e_comparison --output .keeper/evidence/keeperbench-orchestrator/e2e-comparison.json`）：
-  - 统一 37 条交错事件、同一 Git 快照与 1,224 字符完整交付正文：单会话 Agent **1/6**、双层无直通 **5/6**、模拟旧版直通 **1/6**、完整版 Keeper **6/6**；
-  - 完整版相较双层无直通：Router 调用 **35 → 10（-71.43%）**、每成功任务人工打扰 **10.60 → 4.67（-55.97%）**、模拟 Token **122,622 → 94,016（-23.33%）**，突发 14 条消息合并为 1 次路由，纯确认 0 通知。
-- **底层运行时与成本微基准（来自同仓库既有评测 Pack 口径）**：
-  - 8 路并发纯读工具中位耗时 **185.31ms → 51.50ms（-72.2%）**；
-  - 稳定前缀 Prompt Cache 使单次验收成功任务估算成本下降 **72.08%**；
-  - 开启全链路 Tracing 的 P95 额外开销为 **2.25ms**。
+### 仓库里已经跑通、一键可复现的离线验证（无需模型 API Key）
+- **全仓自动化测试**：本地 `pytest` 共 **532 项测试全部通过**，`ruff check .` 0 告警。
+- **四项编排专项实验**（`python -m benchmarks.keeperbench.packs.orchestrator.experiments --output .keeper/evidence/keeperbench-orchestrator/report.json`）：
+  - 准入与权限：2,000 条消息（含 200 条重复），重复丢弃、过滤机器人自回声、越权拦截均为 **100%**；观察模式 0 误触发且 800/800 留审计记录；
+  - 订阅直通对比：20 个话题 × 6 轮，Router 调用从 **120 次降到 20 次（-83.3%）**，模拟分发耗时降 **68.2%**；
+  - 多目录隔离与独立重测：6 个并发修码任务（真实 Git + `unittest`，3 个正常修、2 个故意改错、1 个空改动），3 个就绪、**2 错 1 空全部拦住（100%）**，主目录干净，0 串写、0 临时目录残留；
+  - 监控熔断与崩溃恢复：3 类故障注入 100% 拦截，模拟崩溃重启后 **5/5** 个进行中工单全部找回不丢不重。
+- **四臂 6 场景同场对比**（`python -m benchmarks.keeperbench.packs.orchestrator.e2e_comparison --output .keeper/evidence/keeperbench-orchestrator/e2e-comparison.json`）：
+  - 同一份 Git 代码 + 同一组 37 条交错消息：单会话 Agent **1/6**、无护栏直通（模拟旧版直通） **1/6**、每条都过 Router **5/6**、完整 Keeper **6/6**；
+  - 对比每条都过 Router：Router 调用 **35 → 10（-71.4%）**、每成功任务发给人的打扰消息 **10.60 → 4.67（-56.0%）**、模拟总 Token **122,622 → 94,016（-23.3%）**，14 条连发合并为 1 次路由，1,224 字长草稿完整交付，5 次“收到/好的”纯确认 0 刷屏。
+- **底座性能与省钱微基准**：
+  - 8 个并发只读工具中位耗时 **185.3ms → 51.5ms（-72.2%）**；
+  - 36 组配对、504 次真实 DeepSeek API 调用下，稳定前缀较前缀扰动对照让单次验收成功任务估算成本下降 **72.1%**（同时代码层统一适配 Anthropic 显式 4 断点与自动前缀缓存）；
+  - 1,000 组配对测得全链路脱敏 Tracing 的 P95 额外耗时仅 **2.25ms**（每回合存约 25 KiB），可通过 `keeper tracing` 打开本地可视化看板回溯上下文、工具耗时与缓存用量。
 
-### 尚未实测与建议补充的验证项（`待测`）
-- **真实大模型端到端四臂对照（`待测`）**：当前四臂六场景基准使用脚本化模型与本地 Forge 替身（报告中明确标注 `positive_claim_eligible = false`），建议在具备 API 预算时，选取真实开源仓库 10–20 个历史可复现 Issue，固定同一真实模型跑一次真实端到端修码通过率与平均修复耗时对照。
-- **真实群聊与仓库 Webhook 联调录屏/日志留档（`待测`）**：建议在个人测试仓库与飞书测试群跑通 1 条“群聊提报 → 中途改口 → 独立验收 → 审批创建真实 PR/Issue”的完整链路，并导出 1 份脱敏 Tracing 截图作为面试现场展示证据。
-- **多实例高并发压测与 SQLite 写锁拐点测试（`待测`）**：建议补充单机 SQLite WAL 在 20 / 50 / 100 并发写入下的锁等待 P95 曲线，用于在面试被问及“什么时候必须迁移到 PostgreSQL + Redis”时给出精确的容量拐点数据。
+### 尚未实测、面试要坦诚说明的边界（`待测`）
+- **真实大模型跑真实开源 Issue 的端到端对比（`待测`）**：上面的四臂 6 场景和 6 路并发实验，用的是**脚本化假模型 + 真实 Git 和单测**（实验报告里也明确标注不能直接外推成线上结论）。它证明的是“编排、上下文、隔离、恢复这套工程代码本身没漏洞”，不能吹成“线上真实大模型的修 Bug 成功率”。
+- **真实飞书群 + 真实 GitHub 仓库联调留档（`待测`）**：建议面试前自己在测试仓库和测试群里亲手跑通 1 次完整流程（提 Bug → 改口 → 独立测试通过 → 审批建真实 PR），截一张 Tracing 时间线图备用，面试聊起来更有底气。
