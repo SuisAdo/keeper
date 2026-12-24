@@ -1,0 +1,335 @@
+# 面试追问链定义（Interview Question Chains）
+# edge_type:
+#   - root: 追问链起始主问题
+#   - real: 真实面经中出现的连续追问
+#   - extended: 基于真实问题推导的合理扩展追问（与真题明确区分）
+
+chains:
+  - chain_id: chain-keeper-core
+    title: "Keeper 多 Agent 项目四步深挖与演进追问链"
+    module: proj-arch
+    description: "模拟面试官围绕 Keeper 从项目定位 → 编排防串扰/改口 → 隔离验证与熔断 → 诚实度与评测口径 → 多租户 Java 演进的递进深挖。"
+    nodes:
+      - qid: K-01
+        edge_type: root
+        trigger: "开场 1-2 分钟项目介绍与单人 Coding Agent 差异"
+      - qid: K-22
+        edge_type: real
+        from_qid: K-01
+        trigger: "追问两个项目（Keeper vs BlindTalk）设计差异、个人贡献、上线量级与最难痛点"
+        note_ids: ["XHS-002", "XHS-014", "XHS-037", "XHS-084"]
+      - qid: K-04
+        edge_type: extended
+        from_qid: K-22
+        trigger: "追问订阅直通省路由后，如何兜住同话题歪楼与突发连发"
+      - qid: K-05
+        edge_type: real
+        from_qid: K-04
+        trigger: "追问多轮修码中途改口冲突与末轮并发漏追问"
+        note_ids: ["SEED-001", "XHS-005"]
+      - qid: K-07
+        edge_type: real
+        from_qid: K-05
+        trigger: "追问多任务改码防串写与防模型自验收假阳性"
+        note_ids: ["XHS-004", "XHS-020", "XHS-029"]
+      - qid: K-08
+        edge_type: real
+        from_qid: K-07
+        trigger: "追问工具读写并发安全、死循环熔断与崩溃恢复"
+        note_ids: ["SEED-001", "XHS-023", "XHS-037"]
+      - qid: K-11
+        edge_type: extended
+        from_qid: K-08
+        trigger: "压力核查：开源底座复用边界与个人核心贡献"
+      - qid: K-12
+        edge_type: extended
+        from_qid: K-11
+        trigger: "压力核查：离线脚本假模型对照与真实线上效果的口径边界"
+      - qid: K-19
+        edge_type: extended
+        from_qid: K-12
+        trigger: "终面演进：单机 SQLite 向多租户高并发 Java+Agent 平台改造"
+
+  - chain_id: chain-context-memory
+    title: "上下文压缩 → 防丢失 → 小模型协同 → 长期记忆系统连环追问链"
+    module: 04-context-engineering
+    description: "还原小红书二面（SEED-001 Q3-Q10）、百度一面（XHS-016 Q14-Q28）与蚂蚁二面（XHS-020）的经典连续追问路径。"
+    nodes:
+      - qid: K-06
+        edge_type: root
+        trigger: "上下文持续增长超过窗口限制，有哪些主流处理方式？"
+        note_ids: ["SEED-001", "XHS-016", "XHS-023"]
+      - qid: G-CTX-01
+        edge_type: real
+        from_qid: K-06
+        trigger: "大窗口时代为何仍需压缩？Context Engineering 与 Prompt Engineering 区别？"
+        note_ids: ["XHS-016", "XHS-032"]
+      - qid: G-CTX-02
+        edge_type: real
+        from_qid: G-CTX-01
+        trigger: "压缩时保留哪些、丢弃哪些？如何保证 tool_call 与 tool_result 成对不被切断？"
+        note_ids: ["SEED-001", "XHS-004", "XHS-016"]
+      - qid: K-05
+        edge_type: real
+        from_qid: G-CTX-02
+        trigger: "如何避免压缩后忘记用户早期核心需求或导致目标偏移？"
+        note_ids: ["SEED-001", "XHS-005"]
+      - qid: G-PRM-02
+        edge_type: real
+        from_qid: K-05
+        trigger: "为什么记忆管理与上下文压缩可以交给小模型？相比大模型有什么优势？"
+        note_ids: ["SEED-001", "XHS-016"]
+      - qid: G-CTX-03
+        edge_type: real
+        from_qid: G-PRM-02
+        trigger: "如何评估压缩无关键信息遗漏？压缩与 Prompt/KV Cache 失效如何权衡？"
+        note_ids: ["XHS-006", "XHS-016", "XHS-008"]
+      - qid: SD-01
+        edge_type: real
+        from_qid: G-CTX-03
+        trigger: "延伸场景设计：如何从零设计完整的 Agent 长期记忆系统？"
+        note_ids: ["SEED-001", "XHS-015"]
+      - qid: G-MEM-01
+        edge_type: real
+        from_qid: SD-01
+        trigger: "记忆如何提取、筛选、建表存储与检索重排？"
+        note_ids: ["SEED-001", "XHS-015", "XHS-019", "XHS-038"]
+      - qid: G-MEM-02
+        edge_type: real
+        from_qid: G-MEM-01
+        trigger: "记忆冲突、过时（如离职后旧偏好失效）与删除后多存储级联清理怎么做？"
+        note_ids: ["XHS-007", "XHS-016", "XHS-020", "XHS-041"]
+
+  - chain_id: chain-tool-mcp-skill
+    title: "工具调用 Schema → MCP 协议 → Skill 渐进披露 → 海量工具与权限沙箱追问链"
+    module: 06-tool-calling
+    description: "覆盖腾讯、美团、虾皮、联想、小红书高频连续拷打的工具生态与安全边界追问路径。"
+    nodes:
+      - qid: G-TOL-01
+        edge_type: root
+        trigger: "Tool Schema 设计有哪些坑？工具调用名错/参数错/失败重试雪崩怎么防？"
+        note_ids: ["XHS-013", "XHS-035", "XHS-006"]
+      - qid: G-MCP-01
+        edge_type: real
+        from_qid: G-TOL-01
+        trigger: "为什么需要 MCP？与 Function Calling / CLI 相比各有什么取舍？"
+        note_ids: ["SEED-001", "XHS-001", "XHS-025", "XHS-035"]
+      - qid: G-TOL-02
+        edge_type: real
+        from_qid: G-MCP-01
+        trigger: "Skill 与 Tool/MCP/RAG 的区别？渐进式披露和动态触发怎么落地？"
+        note_ids: ["XHS-001", "XHS-002", "XHS-017", "XHS-042"]
+      - qid: K-17
+        edge_type: real
+        from_qid: G-TOL-02
+        trigger: "工具涨到几百上千个时，怎么避免撑爆 Prompt 且不打穿 Prompt Cache？"
+        note_ids: ["SEED-001", "XHS-023", "XHS-025", "XHS-035"]
+      - qid: K-18
+        edge_type: real
+        from_qid: K-17
+        trigger: "工具返回数据量超大（5 万字日志）怎么分层截断不丢报错且不报 400？"
+        note_ids: ["SEED-001", "XHS-020"]
+      - qid: G-SEC-02
+        edge_type: real
+        from_qid: K-18
+        trigger: "工具不加限制有什么风险？Pre-tool/Post-tool 权限与 Prompt Injection 怎么防？"
+        note_ids: ["XHS-003", "XHS-020", "XHS-025"]
+      - qid: G-MCP-02
+        edge_type: real
+        from_qid: G-MCP-01
+        trigger: "为什么没有采用 A2A 协议？Agent Card 发现能力与 MCP 如何分工协同？"
+        note_ids: ["XHS-012"]
+
+  - chain_id: chain-multi-agent-coding
+    title: "Multi-Agent 选型 → 隔离与冲突解决 → Coding Agent 架构追问链"
+    module: 09-multi-agent
+    description: "覆盖小红书、网易互娱、蚂蚁、小米、字节对多 Agent 拆分风险与并行改码冲突的深度追问。"
+    nodes:
+      - qid: G-MAG-01
+        edge_type: root
+        trigger: "什么时候值得拆成 Multi-Agent？职责如何划分？拆分有什么风险？"
+        note_ids: ["SEED-001", "XHS-003", "XHS-023", "XHS-035"]
+      - qid: G-MAG-02
+        edge_type: real
+        from_qid: G-MAG-01
+        trigger: "多 Agent 争抢哪些资源？通信、状态隔离、并发改同一文件与公共记忆污染怎么处理？"
+        note_ids: ["XHS-003", "XHS-004", "XHS-020", "XHS-029", "XHS-035"]
+      - qid: K-07
+        edge_type: real
+        from_qid: G-MAG-02
+        trigger: "双 Git Worktree 隔离修改与干净基线验收如何防自验收假阳性？"
+        note_ids: ["XHS-004", "XHS-020"]
+      - qid: SD-02
+        edge_type: real
+        from_qid: K-07
+        trigger: "如何从零设计一个类似 Claude Code 的 Coding Agent？"
+        note_ids: ["XHS-005", "XHS-007", "XHS-023"]
+      - qid: G-FRM-02
+        edge_type: real
+        from_qid: SD-02
+        trigger: "Claude Code / Codex / Cursor 核心架构差异，回车到输出的完整链路？"
+        note_ids: ["XHS-005", "XHS-018", "XHS-023", "XHS-025"]
+
+  - chain_id: chain-harness-reliability
+    title: "Agent Loop 手撕 → Harness 护栏 → 死循环检测 → 长任务取消与恢复追问链"
+    module: 03-harness
+    description: "还原字节一面（XHS-006）、Kimi 一面（XHS-037）与小米全栈（XHS-029）对执行可靠性的底层深挖。"
+    nodes:
+      - qid: K-16
+        edge_type: root
+        trigger: "手写最小 ReAct Agent Loop 伪代码及终止条件"
+        note_ids: ["XHS-006", "XHS-025", "XHS-042"]
+      - qid: G-HRN-01
+        edge_type: real
+        from_qid: K-16
+        trigger: "怎么理解 Agent Harness？它与模型能力、Agent 框架是什么关系？"
+        note_ids: ["XHS-006", "XHS-029", "XHS-041"]
+      - qid: G-HRN-04
+        edge_type: real
+        from_qid: G-HRN-01
+        trigger: "多用户并发查询如何保一致性？Hooks/事件总线可插拔架构与分级自愈/全局超时怎么做？"
+        note_ids: ["XHS-002", "XHS-004", "XHS-045", "XHS-047", "XHS-081"]
+      - qid: G-SEC-01
+        edge_type: real
+        from_qid: G-HRN-04
+        trigger: "Agent 陷入死循环或换参数干同一件事的语义循环怎么检测并熔断？"
+        note_ids: ["SEED-001", "XHS-023", "XHS-035", "XHS-037"]
+      - qid: G-HRN-02
+        edge_type: real
+        from_qid: G-SEC-01
+        trigger: "长任务中途崩溃/用户关闭页面，Checkpoint 怎么断点续跑与保证状态一致？"
+        note_ids: ["XHS-009", "XHS-029", "XHS-037"]
+      - qid: K-21
+        edge_type: real
+        from_qid: G-HRN-02
+        trigger: "长任务跑一半用户点停止，取消信号如何传播？已产生副作用怎么处理？"
+        note_ids: ["XHS-006", "XHS-029"]
+      - qid: G-PRF-02
+        edge_type: real
+        from_qid: K-21
+        trigger: "5 分钟任务突然退化到 20 分钟，如何沿全链路排查并证明优化有效？"
+        note_ids: ["XHS-006", "XHS-002"]
+
+  - chain_id: chain-rag-enterprise
+    title: "RAG 离线/在线架构 → 混合检索与改写 → 权限排查 → 10TB 知识库设计追问链"
+    module: 08-rag
+    description: "串联网易互娱、蚂蚁、字节、小米、理想汽车的 RAG 工程高频追问。"
+    nodes:
+      - qid: G-RAG-01
+        edge_type: root
+        trigger: "RAG 离线入库与在线问答拆解，PDF/无标题 Markdown/合同条款如何切 Chunk？"
+        note_ids: ["XHS-006", "XHS-020", "XHS-023", "XHS-029"]
+      - qid: G-RAG-02
+        edge_type: real
+        from_qid: G-RAG-01
+        trigger: "BM25 + 向量混合检索与 RRF 原理？Query Rewrite 偏移与 Rerank 取舍？"
+        note_ids: ["XHS-004", "XHS-005", "XHS-009", "XHS-035", "XHS-041"]
+      - qid: G-RAG-03
+        edge_type: real
+        from_qid: G-RAG-02
+        trigger: "多知识库路由、ACL 权限前置/后置过滤，以及召回 vs 生成问题如何分阶段归因？"
+        note_ids: ["XHS-020", "XHS-029", "XHS-040"]
+      - qid: SD-08
+        edge_type: real
+        from_qid: G-RAG-03
+        trigger: "10TB+ 多版本多模态代码与文案知识库如何架构设计与持续维护？"
+        note_ids: ["XHS-004", "XHS-020"]
+
+  - chain_id: chain-eval-cost
+    title: "Prompt Cache 降本 → 大小模型路由 → 离线 Benchmark 评测 → 全链路可观测平台追问链"
+    module: 13-eval-observability
+    description: "覆盖腾讯、百度、字节、Kimi、小米重点关注的成本核算、幻觉评测与 Trace 闭环。"
+    nodes:
+      - qid: G-PRF-01
+        edge_type: root
+        trigger: "Prompt Cache 底层原理？为何输入变短费用反增？如何最大化缓存命中率？"
+        note_ids: ["SEED-001", "XHS-008", "XHS-016", "XHS-029"]
+      - qid: G-PRM-02
+        edge_type: real
+        from_qid: G-PRF-01
+        trigger: "大小模型怎么分工路由？小模型掉效果怎么降级兜底？"
+        note_ids: ["SEED-001", "XHS-014", "XHS-029"]
+      - qid: G-EVL-01
+        edge_type: real
+        from_qid: G-PRM-02
+        trigger: "如何构建公平 Benchmark 与 LLM-as-a-Judge？如何解决同源盲点与评分漂移？"
+        note_ids: ["XHS-006", "XHS-008", "XHS-017", "XHS-039"]
+      - qid: G-EVL-03
+        edge_type: real
+        from_qid: G-EVL-01
+        trigger: "新功能无历史数据如何冷启动？Critic 审校、DAG 判环、合同双轨标准化与防浅层归因怎么做？"
+        note_ids: ["XHS-002", "XHS-003", "XHS-008", "XHS-020", "XHS-047", "XHS-060"]
+      - qid: G-EVL-02
+        edge_type: real
+        from_qid: G-EVL-03
+        trigger: "全链路 Trace 看哪些核心指标？海量 JSONL 日志如何归因 Badcase 并反哺迭代？"
+        note_ids: ["XHS-004", "XHS-008", "XHS-015", "XHS-024"]
+      - qid: SD-10
+        edge_type: extended
+        from_qid: G-EVL-02
+        trigger: "系统设计：从零设计企业级 Agent 评测、轨迹回放与可观测平台"
+
+  - chain_id: chain-java-agent-backend
+    title: "多渠道接入 → 流式推送 → 高并发调度 → Spring AI vs LangGraph → 多租户 Agent 平台追问链"
+    module: 14-java-agent-backend
+    description: "专为 Java + Agent 后端岗位定制的工程化与系统设计连环追问路径。"
+    nodes:
+      - qid: K-13
+        edge_type: root
+        trigger: "飞书/钉钉/GitHub/私聊/群聊多渠道接入如何做会话与权限隔离？"
+        note_ids: ["XHS-010"]
+      - qid: K-14
+        edge_type: real
+        from_qid: K-13
+        trigger: "流式端与非流式群聊如何兼顾工具进度可感知与防刷屏？"
+        note_ids: ["XHS-006", "XHS-084"]
+      - qid: G-BKD-01
+        edge_type: real
+        from_qid: K-14
+        trigger: "流式选 SSE 还是 WebSocket？Server-Worker 多副本如何防脑裂与高并发限流？"
+        note_ids: ["XHS-006", "XHS-024", "XHS-033", "XHS-092"]
+      - qid: G-BKD-02
+        edge_type: real
+        from_qid: G-BKD-01
+        trigger: "Agent 涉及扣库存、核销权益或中途改口时，推理与确定性业务如何解耦？幂等与 Saga 补偿怎么做？"
+        note_ids: ["XHS-011", "XHS-012", "XHS-014", "XHS-047", "XHS-062", "XHS-065"]
+      - qid: G-FRM-01
+        edge_type: real
+        from_qid: G-BKD-02
+        trigger: "LangGraph vs Spring AI Alibaba Graph vs 自研编排如何选型？为何不用 Dify？"
+        note_ids: ["XHS-008", "XHS-024", "XHS-035"]
+      - qid: SD-09
+        edge_type: real
+        from_qid: G-FRM-01
+        trigger: "系统设计：融合 BlindTalk Java 底座与 Keeper 编排的高并发多租户 Agent 平台"
+        note_ids: ["XHS-003", "XHS-024", "XHS-029"]
+
+  - chain_id: chain-business-agent-landing
+    title: "业务场景 Agent 落地：多模态理解 → 写副作用幂等与状态机 → 准确性与冷启动 → 人工接管 → 交易型客服实战"
+    module: 16-scenario-design
+    description: "串联电商退换货、金融审单、QA 用例与多模态工单等高价值真实业务落地链路，覆盖视觉成本、资损幂等、Critic 审校、合规护栏与人工接管。"
+    nodes:
+      - qid: G-PRM-04
+        edge_type: root
+        trigger: "用户上传报错/破损截图或复杂 PDF 时，多模态 Agent 如何理解并压低图像 Token 成本？"
+        note_ids: ["XHS-063", "XHS-065", "XHS-075"]
+      - qid: G-BKD-02
+        edge_type: real
+        from_qid: G-PRM-04
+        trigger: "查完证准备执行核销/扣库存/改期等写操作时，如何用状态机、幂等键与 Saga 防资损？"
+        note_ids: ["XHS-012", "XHS-047", "XHS-062", "XHS-065"]
+      - qid: G-EVL-03
+        edge_type: real
+        from_qid: G-BKD-02
+        trigger: "如何确保业务分析/审单/用例结论准确？无历史数据冷启动与原文双轨标准化怎么做？"
+        note_ids: ["XHS-002", "XHS-008", "XHS-020", "XHS-047"]
+      - qid: G-SEC-03
+        edge_type: real
+        from_qid: G-EVL-03
+        trigger: "哪些高风险节点必须引入 Human-in-the-Loop？人和 Agent 结论分歧时如何接管？"
+        note_ids: ["XHS-071"]
+      - qid: SD-11
+        edge_type: real
+        from_qid: G-SEC-03
+        trigger: "综合场景设计：从零设计交易型智能客服/售后退换货 Agent 与合规拦截护栏"
+        note_ids: ["XHS-019", "XHS-052", "XHS-065"]

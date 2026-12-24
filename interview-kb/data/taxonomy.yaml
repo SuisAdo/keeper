@@ -1,0 +1,147 @@
+# 面经-Keeper 三层分类体系定义（支持随真实面经动态扩展）
+
+project_modules:
+  - id: proj-arch
+    name: "项目介绍与整体架构"
+    short: "架构与定位"
+    order: 1
+    desc: "项目解决的核心痛点、端到端执行流、四层权限边界与主流 Coding Agent 差异"
+  - id: proj-impl
+    name: "核心机制与源码深挖"
+    short: "核心源码实现"
+    order: 2
+    desc: "Agent Loop、只读 Router + 隔离 Worker、上下文组装与压缩、约束账本、双 Worktree 验收、Watchdog 熔断"
+  - id: proj-tradeoff
+    name: "技术选型与方案对比"
+    short: "选型与取舍"
+    order: 3
+    desc: "为什么自研编排而非套框架、为什么默认关长期记忆、为什么用 Agentic Search 而非向量 RAG、为什么默认关工具披露"
+  - id: proj-practice
+    name: "项目难点与工程实践"
+    short: "工程难点与优化"
+    order: 4
+    desc: "Prompt Cache 72.1% 降本、8 路只读并发提速 72.2%、SQLite WAL 崩溃 5/5 恢复、Eval 质量门控与 2.25ms Tracing"
+  - id: proj-pressure
+    name: "项目缺陷与压力追问"
+    short: "压力拷打与边界"
+    order: 5
+    desc: "开源底座复用边界、离线假模型对照口径、Worktree 非内核沙箱边界、并发/死循环/投毒/幻觉压力追问"
+  - id: proj-evolution
+    name: "项目演进与系统设计"
+    short: "多租户与 Java 演进"
+    order: 6
+    desc: "单机 SQLite 向多用户分布式演进、接入沙箱隔离、以及结合 BlindTalk 落地 Java + Agent 高并发生产平台"
+
+general_modules:
+  - id: 01-foundation
+    code: "01"
+    group: "基础原理"
+    name: "Agent 基础与整体架构"
+    short: "Agent 基础"
+    order: 1
+    desc: "Agent 定义与组成、Agent vs LLM 应用 / Workflow、Agent Loop 与感知-规划-执行-反馈闭环"
+  - id: 02-reasoning-planning
+    code: "02"
+    group: "核心技术模块"
+    name: "Agent 推理与任务规划"
+    short: "推理与规划"
+    order: 2
+    desc: "ReAct、Plan-and-Execute、Reflection、动态重规划、任务依赖管理与终止条件"
+  - id: 03-harness
+    code: "03"
+    group: "核心技术模块"
+    name: "Agent Harness 设计"
+    short: "Harness 护栏"
+    order: 3
+    desc: "Harness 确定性控制外壳、执行环境、状态与生命周期管理、Checkpoint 恢复、权限边界与 Coding Agent 架构"
+  - id: 04-context-engineering
+    code: "04"
+    group: "核心技术模块"
+    name: "Context Engineering 上下文工程"
+    short: "上下文工程"
+    order: 4
+    desc: "Context Window 预算分配、两阶段组装、滑动窗口/摘要/归档压缩、成对裁剪、长上下文退化与信息防丢失"
+  - id: 05-memory
+    code: "05"
+    group: "核心技术模块"
+    name: "Memory 记忆系统"
+    short: "记忆系统"
+    order: 5
+    desc: "工作/情景/语义/程序性记忆、Context vs Memory、记忆提取/写入/存储/检索、冲突消解与遗忘机制"
+  - id: 06-tool-calling
+    code: "06"
+    group: "核心技术模块"
+    name: "Tool Calling 工具调用"
+    short: "工具调用"
+    order: 6
+    desc: "Function Calling、JSON Schema、并发读写控制、海量工具动态披露、超长工具输出截断、失败重试与幂等"
+  - id: 07-mcp-a2a
+    code: "07"
+    group: "核心技术模块"
+    name: "MCP 与 Agent 通信协议"
+    short: "MCP / A2A"
+    order: 7
+    desc: "MCP Host/Client/Server、能力协商、Tools/Resources/Prompts、stdio/Streamable HTTP 传输、MCP vs FC/API、A2A 协议"
+  - id: 08-rag
+    code: "08"
+    group: "核心技术模块"
+    name: "RAG 与知识检索"
+    short: "RAG / Agentic Search"
+    order: 8
+    desc: "文档解析、Chunk 切分、Embedding、混合检索、Query Rewrite、Rerank、Agentic RAG 与代码场景选型"
+  - id: 09-multi-agent
+    code: "09"
+    group: "核心技术模块"
+    name: "Multi-Agent 与 SubAgent"
+    short: "多 Agent 协作"
+    order: 9
+    desc: "单 Agent vs 多 Agent、Supervisor/Router-Worker/SubAgent、职责划分、上下文隔离、通信协作与结果聚合"
+  - id: 10-prompt-llm
+    code: "10"
+    group: "工程化实践"
+    name: "Prompt Engineering 与模型调用"
+    short: "Prompt 与模型路由"
+    order: 10
+    desc: "System Prompt 指令层级、结构化输出、大小模型协同与路由、Prompt Cache 原理、幻觉成因与缓解"
+  - id: 11-perf-cost
+    code: "11"
+    group: "工程化实践"
+    name: "Agent 性能优化与成本控制"
+    short: "性能与成本优化"
+    order: 11
+    desc: "Prompt Cache 命中率优化、Token 预算治理、TTFT 与端到端延迟、工具并行、大小模型分工与成本-成功率权衡"
+  - id: 12-reliability-security
+    code: "12"
+    group: "工程化实践"
+    name: "Agent 可靠性、安全与异常处理"
+    short: "可靠性与安全"
+    order: 12
+    desc: "死循环与重复执行治理、超时重试与幂等、任务断点恢复、Prompt Injection 防护、沙箱隔离与 Human-in-the-Loop"
+  - id: 13-eval-observability
+    code: "13"
+    group: "工程化实践"
+    name: "Agent 评测与可观测性"
+    short: "评测与可观测性"
+    order: 13
+    desc: "离线/在线 Eval、Benchmark、过程与结果评估、LLM-as-a-Judge、全链路 Trace、Bad Case 归因与质量门控"
+  - id: 14-java-agent-backend
+    code: "14"
+    group: "工程化实践"
+    name: "Agent 后端工程化（Java / Python）"
+    short: "后端工程化"
+    order: 14
+    desc: "SSE/WebSocket 流式输出、异步调度与协程/线程池、多渠道会话隔离、状态机持久化、Redis/MQ 与高可用扩展"
+  - id: 15-frameworks-products
+    code: "15"
+    group: "工程化实践"
+    name: "Agent 框架与主流产品设计"
+    short: "框架与产品架构"
+    order: 15
+    desc: "LangGraph、Spring AI / Spring AI Alibaba、Dify、Claude Code、Codex、Cursor 架构思想与工程取舍"
+  - id: 16-scenario-design
+    code: "16"
+    group: "场景设计题"
+    name: "Agent 场景设计题（独立重点模块）"
+    short: "Agent 场景设计"
+    order: 16
+    desc: "Coding Agent、长任务恢复、长期记忆系统、海量工具路由、多 Agent 协作平台、高并发低成本 Agent 服务系统设计"

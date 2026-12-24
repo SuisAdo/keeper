@@ -1,0 +1,47 @@
+# 个人项目专项注册表（多项目可扩展）
+
+projects:
+  - id: keeper
+    name: "Keeper · 事件驱动多 Agent 开源仓库维护系统"
+    short_name: "Keeper (Agent 主项目)"
+    stack: "Python 3.12 · asyncio · SQLite WAL · Git Worktree · MCP · Prompt Cache · Eval Harness · Tracing"
+    repo_path: "c:/study/keeper"
+    companion_docs:
+      - label: "导学-Keeper"
+        href: "./导学-Keeper.html"
+      - label: "全解-Keeper"
+        href: "./全解-Keeper.html"
+    implemented_highlights:
+      - "① 多 Agent 动态编排：只读 Router + 隔离 Worker 双层架构，前置锁外唯一索引去重 + RBAC 鉴权，话题订阅直通、同权限合批与超范围单次退回重鉴权，跨渠道（飞书/GitHub/Gitee）授权续接"
+      - "② 上下文工程与约束治理：两阶段组装构建稳定前缀并剥离动态字段，预算装配与默认 60%/75% 归档压缩，成对裁剪工具调用链 + 长输出头尾截断，工单级约束状态支持变更撤销与末轮双防线"
+      - "③ 缓存优化：基于稳定前缀按模型能力适配 Anthropic 显式 4 断点与 DeepSeek/OpenAI 自动前缀缓存（504 次真实 DeepSeek 配对较前缀扰动单任务成本降 72.1%）"
+      - "④ 自主修复与反馈闭环：主仓只读 + 双 Git Worktree 隔离修改与干净基线验收，失败日志回灌迭代修复，6 路并发异常/空补丁 100% 拦截"
+      - "⑤ 异步调度与异常治理：asyncio 单工单串行队列 + 前后台并发池隔离，工具副作用读并行写串行（8 路读 185.3→51.5ms），SQLite WAL 崩溃重启 5/5 幂等恢复 + Watchdog 6 类熔断"
+      - "⑥ Eval Harness 与全链路 Tracing：离线质量门控拦截省 92.9% 工具定义但掉通过率的负优化，37 事件 6 场景四架构对照（6/6、路由 -71.4%、打扰 -56%），全链路脱敏 Tracing P95 仅 2.25ms"
+    known_gaps_and_honesty:
+      - "严禁宣称自动提炼 Skill 在线自进化（当前 Skill 为静态受控目录按需加载）"
+      - "当前为单机零外部中间件定位（asyncio + SQLite WAL），绝不虚构已落地 Redis/PostgreSQL 集群"
+      - "Git Worktree 仅隔离文件改动，验收单测仍在宿主机执行（底层已抽象命令执行器接口，生产不可信仓需接微虚拟机/容器沙箱）"
+      - "四架构对照 6/6 与 6 路并发 100% 拦截为离线脚本化假模型 + 真实 Git/单测验证，不等同于线上真实大模型修复率"
+
+  - id: blind-talk
+    name: "BlindTalk · 多轮语音面试训练平台（Java 后端主项目）"
+    short_name: "BlindTalk (Java 后端项目)"
+    stack: "Java 21 · Spring Boot 3.5 · MySQL 8.0 · Redis 7.4 · RocketMQ 5.3 · Caffeine · MinIO · SSE"
+    repo_path: "C:/study/BlindTalk-workspace-2026-12-06/blink_talk/blind-talk"
+    dedicated_doc: "C:/study/BlindTalk-workspace-2026-12-06/blink_talk/blind-talk/面经-BlindTalk.html"
+    companion_docs:
+      - label: "全解-BlindTalk（后端仓库）"
+        href: "file:///C:/study/BlindTalk-workspace-2026-12-06/blink_talk/blind-talk/全解-BlindTalk.html"
+      - label: "面经-BlindTalk（仅场景设计 & 故障排查）"
+        href: "file:///C:/study/BlindTalk-workspace-2026-12-06/blink_talk/blind-talk/面经-BlindTalk.html"
+    implemented_highlights:
+      - "读链路无锁一致性读 + Caffeine/Redis 二级缓存 + Single-Flight + 随机 TTL（双实例压测行锁等待降 94.9%，QPS 117.6→848，p95 降 81%）"
+      - "会话递增版本号 + Redis Lua 单调水位校验拦截 90 次旧缓存脏写 + 事务提交后 Pub/Sub 失效"
+      - "MySQL 短事务行锁 + 乐观版本号 + 唯一索引 + 请求指纹防跳轮与重复提交"
+      - "事务 Outbox + RocketMQ 双阶段 Topic 异步解耦与根除反向加锁 InnoDB 死锁（5.53s 复现 → 0 死锁）"
+      - "MySQL 租约令牌 + Checkpoint 复用 + SmartLifecycle 优雅停机（重启恢复 28.36s → 5.51s）"
+      - "分阶段有界线程池隔离 + Redis Lua 双令牌桶 + 滑窗三态熔断 + 短事务日预算防超扣"
+    known_gaps_and_honesty:
+      - "所有压测指标来自本地 Docker 真实中间件受控实测，不含线上生产流量或 SLA"
+      - "不宣称 AI 模型整体准确率提升；专项面经独立存放于面经-BlindTalk（仅场景题设计与故障排查）"
